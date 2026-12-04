@@ -11,13 +11,14 @@
  *   --me=m,f                           голоса для слов и ответов (по умолчанию оба)
  *   --examiner=m                       голоса экзаменатора для вопросов (по умолчанию мужской)
  *   --limit=N                          сгенерировать не больше N новых файлов (для пробы)
+ *   --prune                            удалить файлы, которые больше не нужны (только при полном наборе групп)
  *   --concurrency=2                    параллельных запросов (лимит тарифа ElevenLabs: Free/Starter — 2)
  *
  * Переменные (из окружения или .env.local): ELEVENLABS_API_KEY, ELEVENLABS_MODEL,
  * ELEVENLABS_VOICE_MALE, ELEVENLABS_VOICE_FEMALE — те же, что на сервере, чтобы голоса совпадали.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TOPICS } from '../src/data/topics'
 import { VOCAB_DECKS } from '../src/data/vocab'
@@ -38,6 +39,7 @@ const EXAMINER = (args.examiner ?? 'm').split(',') as VoiceLetter[]
 const LIMIT = args.limit ? Number(args.limit) : Infinity
 const CONCURRENCY = Math.max(1, Number(args.concurrency ?? 2))
 const LIST = args.list // --list=answers — вывести тексты группы (для проверки)
+const PRUNE = args.prune === 'true'
 
 const MODEL = process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2'
 const VOICES: Record<VoiceLetter, string> = {
@@ -149,8 +151,28 @@ function writeManifest() {
   return keys.length
 }
 
+// Лишние файлы: остались после изменения текстов (например, «δύο» → «τρεις» поручителя).
+if (PRUNE) {
+  const full = ['vocab', 'questions', 'answers'].every((g) => GROUPS.includes(g))
+  if (!full) {
+    console.error('--prune работает только с полным набором групп (без --groups), иначе удалились бы нужные файлы.')
+    process.exit(1)
+  }
+  const stale = [...existing].filter((k) => !jobs.has(k))
+  console.log(`Лишних файлов: ${stale.length}${DRY ? ' (пробный запуск — не удаляю)' : ''}`)
+  if (!DRY) {
+    for (const k of stale) unlinkSync(join(OUT, `${k}.mp3`))
+    for (const k of stale) existing.delete(k)
+  }
+}
+
 if (DRY) {
   console.log('Пробный запуск (--dry-run): запросов не было.')
+  process.exit(0)
+}
+
+if (!todo.length) {
+  console.log(`Генерировать нечего. Всего файлов в манифесте: ${writeManifest()}.`)
   process.exit(0)
 }
 

@@ -208,6 +208,7 @@ export const TOPICS: Topic[] = [
         questions: Q(
           t('Πότε μετακομίσατε ακριβώς στην Κύπρο;', 'When exactly did you move to Cyprus?', 'Когда именно вы переехали на Кипр?'),
           t('Πέστε μου την ακριβή ημερομηνία μετακόμισης.', 'Tell me the exact date of your move.', 'Назовите точную дату переезда.'),
+          t('Πείτε μου την ακριβή ημερομηνία μετακόμισης.', 'Tell me the exact date of your move.', 'Назовите точную дату переезда.'),
         ),
         answer: (c) => {
           const d = c.date('moveDate', 'Дата переезда')
@@ -308,6 +309,7 @@ export const TOPICS: Topic[] = [
         id: 'q07-salary', title: 'Какая у вас зарплата?', fields: ['salary'],
         questions: Q(
           t('Τι μισθό έχετε;', 'What is your salary?', 'Какая у вас зарплата?'),
+          t('Μισθός. Τι μισθό έχετε;', 'Salary. What is your salary?', 'Зарплата. Какая у вас зарплата?'),
           t('Πόσα χρήματα κερδίζετε τον μήνα;', 'How much money do you earn per month?', 'Сколько денег вы зарабатываете в месяц?'),
           t('Πόσα λεφτά κερδίζετε τον χρόνο;', 'How much money do you earn per year?', 'Сколько денег вы зарабатываете в год?'),
         ),
@@ -616,6 +618,12 @@ export const TOPICS: Topic[] = [
             c.g('Do you have another wife or other children?', 'Do you have another husband or other children?'),
             c.g('У вас есть другая жена или другие дети?', 'У вас есть другой муж или другие дети?'),
           ),
+          t(
+            c.g('Έχετε άλλη σύζυγο;', 'Έχετε άλλον σύζυγο;'),
+            'Do you have another spouse?',
+            c.g('У вас есть другая супруга?', 'У вас есть другой супруг?'),
+          ),
+          t('Έχετε άλλα παιδιά;', 'Do you have other children?', 'У вас есть другие дети?'),
         ],
         answer: (c) => {
           const txt = typeof c.p.prevMarriageText === 'string' ? c.p.prevMarriageText.trim() : ''
@@ -717,6 +725,7 @@ export const TOPICS: Topic[] = [
         questions: Q(
           t('Γιατί σας αρέσει η Κύπρος;', 'Why do you like Cyprus?', 'Почему вам нравится Кипр?'),
           t('Γιατί αγαπάτε την Κύπρο;', 'Why do you love Cyprus?', 'Почему вы любите Кипр?'),
+          t('Τι σας αρέσει στην Κύπρο;', 'What do you like about Cyprus?', 'Что вам нравится на Кипре?'),
         ),
         answer: (c) => [
           ...c.picks(LIKE_CY, 'likeCy').map((x) => c.gt(x.t)),
@@ -1039,6 +1048,7 @@ export const TOPICS: Topic[] = [
         id: 'q20-study', title: 'Где вы учились?', fields: ['uni', 'uniCity', 'subject', 'gradYear'],
         questions: Q(
           t('Πού σπουδάσατε;', 'Where did you study?', 'Где вы учились?'),
+          t('Σπουδές. Πού σπουδάσατε;', 'Studies. Where did you study?', 'Учёба. Где вы учились?'),
           t('Σε ποιο πανεπιστήμιο σπουδάσατε;', 'Which university did you study at?', 'В каком университете вы учились?'),
         ),
         answer: (c) => {
@@ -1072,6 +1082,7 @@ export const TOPICS: Topic[] = [
         id: 'q21-hobby', title: 'Какое у вас хобби?', fields: ['hobbies'],
         questions: Q(
           t('Τι χόμπι έχετε;', 'What hobbies do you have?', 'Какое у вас хобби?'),
+          t('Χόμπι. Με τι ασχολείστε ως χόμπι;', 'Hobbies. What do you do as a hobby?', 'Хобби. Чем вы занимаетесь как хобби?'),
           t('Με τι ασχολείστε ως χόμπι;', 'What do you do as a hobby?', 'Чем вы занимаетесь как хобби?'),
         ),
         answer: (c) => {
@@ -1189,6 +1200,7 @@ export const TOPICS: Topic[] = [
           t('Τι κάνετε κάθε μέρα;', 'What do you do every day?', 'Что вы делаете каждый день?'),
           t('Πείτε μου για την καθημερινή σας ρουτίνα.', 'Tell me about your daily routine.', 'Расскажите о своём распорядке дня.'),
           t('Καθημερινή ζωή. Πώς είναι μια μέρα σας;', 'Daily life. What is your typical day like?', 'Повседневная жизнь. Как проходит ваш день?'),
+          t('Καθημερινή ρουτίνα. Τι κάνετε κάθε μέρα;', 'Daily routine. What do you do every day?', 'Распорядок дня. Что вы делаете каждый день?'),
         ),
         answer: (c) => {
           const wake = atTime(c.p.wakeTime, 'Подъём'), ws = atTime(c.p.workStart, 'Начало работы')

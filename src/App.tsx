@@ -42,7 +42,7 @@ export default function App() {
     case 'settings': screen = <Settings />; break
     case 'session': screen = <Session filter={r.filter} title={r.title} />; break
     case 'sim': screen = <Sim />; break
-    case 'listen': screen = <Listen />; break
+    case 'listen': screen = <Listen key={r.mode ?? 'questions'} initialMode={r.mode} />; break
     case 'cheat': screen = <Cheatsheet />; break
   }
 

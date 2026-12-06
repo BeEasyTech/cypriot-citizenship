@@ -76,7 +76,7 @@ export default function Home() {
       {/* Режимы */}
       <div className="mt-3 grid grid-cols-2 gap-3">
         <Mode icon={<Mic size={22} />} tone="accent" title="Собеседование" desc="Вопросы на слух — отвечайте вслух" onClick={() => push({ name: 'sim' })} />
-        <Mode icon={<Ear size={22} />} tone="copper" title="Узнай вопрос" desc="Понимание на слух" onClick={() => push({ name: 'listen' })} />
+        <Mode icon={<Ear size={22} />} tone="copper" title="Узнай на слух" desc="Вопросы и названия документов" onClick={() => push({ name: 'listen' })} />
         <Mode icon={<LifeBuoy size={22} />} tone="ok" title="Фразы-спасатели" desc="«Повторите, пожалуйста»" onClick={() => push({ name: 'session', filter: { deckId: 'rescue' }, title: 'Фразы-спасатели' })} />
         <Mode icon={<ClipboardList size={22} />} tone="warn" title={`Анкета ${Math.round(fill * 100)}%`} desc={holes ? `${holes} пропусков в ответах` : 'Все ответы заполнены'} onClick={() => useNav.getState().tab('profile')} />
       </div>

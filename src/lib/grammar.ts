@@ -179,6 +179,16 @@ export function inMonth(s: unknown, label: string): Tri {
   return tri(`${MONTHS_ACC[m]} του ${y}`, `in ${MONTHS_EN[m]} ${y}`, `в ${MONTHS_RU_PREP[m]} ${y} года`)
 }
 
+const MONTHS_RU_NOM = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
+
+/** Месяц и год из «ГГГГ-ММ»: для фраз «από τον Μάρτιο του 2019 μέχρι τον Ιούνιο του 2021». */
+export function monthYear(s: unknown): { gr: string; en: string; ruGen: string; ruAcc: string } | null {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}/.test(s)) return null
+  const y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)) - 1
+  if (m < 0 || m > 11) return null
+  return { gr: `${MONTHS_ACC[m]} του ${y}`, en: `${MONTHS_EN[m]} ${y}`, ruGen: `${MONTHS_RU_GEN[m]} ${y} года`, ruAcc: `${MONTHS_RU_NOM[m]} ${y} года` }
+}
+
 export function yearsBetween(from: Date, to = new Date()): number {
   let y = to.getFullYear() - from.getFullYear()
   const m = to.getMonth() - from.getMonth()

@@ -13,7 +13,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'session'; filter?: SessionFilter; title?: string }
   | { name: 'sim' }
-  | { name: 'listen' }
+  | { name: 'listen'; mode?: 'questions' | 'docs' }
   | { name: 'cheat' }
 
 interface Nav {

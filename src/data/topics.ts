@@ -1,13 +1,13 @@
 import type { Tri } from '../types'
 import type { Ctx } from '../lib/ctx'
 import {
-  CITIES, cap, capTri, femArt, hole, joinGr, joinEn, joinRu, joinTri, numEn, numFem, numMascAcc, numNeut, onDate,
+  CITIES, cap, capTri, femArt, hole, joinGr, joinEn, joinRu, joinTri, monthYear, numEn, numFem, numMascAcc, numNeut, onDate,
   parseDate, phoneSpaced, placeForms, ruPlural, tri, triAll,
 } from '../lib/grammar'
 import {
   BENEFITS, CHURCH_FREQ, FOODS, GREEK_WHERE, HOBBIES, HOUSE_TYPE, JOB_DUTIES, JOBS, LANGUAGES, LIKE_CY,
   MET_PLACES, MONEY_SOURCES, MOVE_REASONS, PASSPORT_REASONS, RELIGION, SCHOOLS, type Child,
-  DISLIKES, FAV_PLACES, MISS, NEARBY, PERMITS, SEASONS, TRIP_WHY, VISIT_HOME,
+  DISLIKES, FAV_PLACES, MISS, NEARBY, PERMITS, SEASONS, TRIP_WHY, VISIT_HOME, BANKS, RELATIVES_PERMITS, type CyJob,
 } from './profile'
 
 export interface QItem {
@@ -101,6 +101,30 @@ const atTime = (v: unknown, label: string): Tri => {
   return tri(`${h12 === 1 ? 'στη' : 'στις'} ${h12}${mm} ${gr}`, `at ${h12}${mm} ${H < 12 ? 'a.m.' : 'p.m.'}`, `в ${h12}${mm} ${ru}`)
 }
 
+/** Места работы на Кипре по порядку. */
+const cyJobs = (c: Ctx): CyJob[] =>
+  (Array.isArray(c.p.cyJobs) ? (c.p.cyJobs as CyJob[]) : []).slice().sort((a, b) => (a.from ?? '9999').localeCompare(b.from ?? '9999'))
+
+/** «Από τον Μάρτιο του 2019 μέχρι τον Ιούνιο του 2021 δούλεψα στην εταιρεία …». */
+function jobLine(c: Ctx, j: CyJob): Tri {
+  const e = j.employer?.trim() || hole('Компания')
+  const from = monthYear(j.from)
+  const to = monthYear(j.to)
+  const f = from ?? { gr: hole('С какого месяца'), en: hole('С какого месяца'), ruGen: hole('С какого месяца'), ruAcc: '' }
+  if (!to) return t(`Από ${f.gr} δουλεύω στην εταιρεία ${e}.`, `Since ${f.en} I have been working at ${e}.`, `С ${f.ruGen} работаю в компании ${e}.`)
+  return t(`Από ${f.gr} μέχρι ${to.gr} δούλεψα στην εταιρεία ${e}.`, `From ${f.en} to ${to.en} I worked at ${e}.`, `С ${f.ruGen} по ${to.ruAcc} ${c.g('работал', 'работала')} в компании ${e}.`)
+}
+
+/** Email для диктовки: «ivan τελεία petrov παπάκι gmail τελεία com». */
+function spellEmail(email: string): Tri {
+  const map = (dot: string, at: string, under: string, dash: string) =>
+    email.replace(/[.@_-]/g, (ch) => ` ${ch === '.' ? dot : ch === '@' ? at : ch === '_' ? under : dash} `).replace(/\s+/g, ' ').trim()
+  return t(map('τελεία', 'παπάκι', 'κάτω παύλα', 'παύλα'), map('dot', 'at', 'underscore', 'dash'), map('точка', 'собака', 'нижнее подчёркивание', 'дефис'))
+}
+
+const hasInvestments = (c: Ctx) => Array.isArray(c.p.investments) && c.p.investments.some((x: string) => x !== 'none')
+const hasRelatives = (c: Ctx) => typeof c.p.relatives === 'string' && c.p.relatives.trim().length > 0
+
 /** Поручители — три гражданина Кипра, подписавшие заявление. */
 const REFEREES = ['ref1', 'ref2', 'ref3'] as const
 
@@ -122,6 +146,7 @@ export const TOPICS: Topic[] = [
           t('Πώς σας λένε;', 'What is your name?', 'Как вас зовут?'),
           t('Πώς ονομάζεστε;', 'What is your name?', 'Как ваше имя?'),
           t('Πώς λέγεστε;', 'What are you called?', 'Как вас зовут?'),
+          t('Ονοματεπώνυμο;', 'Full name?', 'Имя и фамилия? (ФИО)'),
         ),
         answer: (c) => {
           const n = c.name('name', 'Имя'), s = c.name('surname', 'Фамилия')
@@ -146,7 +171,10 @@ export const TOPICS: Topic[] = [
       },
       {
         id: 'q02-born', title: 'Где вы родились?', fields: ['birthCity', 'country'],
-        questions: Q(t('Πού γεννηθήκατε;', 'Where were you born?', 'Где вы родились?')),
+        questions: Q(
+          t('Πού γεννηθήκατε;', 'Where were you born?', 'Где вы родились?'),
+          t('Τόπος γέννησης;', 'Place of birth?', 'Место рождения?'),
+        ),
         answer: (c) => {
           const co = c.country('country', 'Страна'), ci = c.city('birthCity', 'Город рождения')
           return [t(
@@ -174,6 +202,7 @@ export const TOPICS: Topic[] = [
         id: 'q03-birth', title: 'Когда вы родились?', fields: ['birthDate'],
         questions: Q(
           t('Πότε γεννηθήκατε;', 'When were you born?', 'Когда вы родились?'),
+          t('Ημερομηνία γέννησης;', 'Date of birth?', 'Дата рождения?'),
           t('Ποια είναι η ημερομηνία γέννησής σας;', 'What is your date of birth?', 'Какая у вас дата рождения?'),
         ),
         answer: (c) => {
@@ -300,6 +329,25 @@ export const TOPICS: Topic[] = [
           ]
         },
       },
+      {
+        id: 'q06-history', title: 'Где и когда вы работали на Кипре?', fields: ['cyJobs'],
+        questions: Q(
+          t('Πού έχετε δουλέψει στην Κύπρο;', 'Where have you worked in Cyprus?', 'Где вы работали на Кипре?'),
+          t('Σε ποιες εταιρείες δουλέψατε στην Κύπρο;', 'Which companies did you work for in Cyprus?', 'В каких компаниях вы работали на Кипре?'),
+          t('Από πότε μέχρι πότε δουλέψατε εκεί;', 'From when until when did you work there?', 'С какого по какое время вы там работали?'),
+        ),
+        answer: (c) => {
+          const jobs = cyJobs(c)
+          if (!jobs.length) {
+            return isWorking(c)
+              ? [triAll(hole('Места работы с датами'))]
+              : [t('Δεν έχω δουλέψει στην Κύπρο.', 'I have not worked in Cyprus.', `Я не ${c.g('работал', 'работала')} на Кипре.`)]
+          }
+          const out: Tri[] = []
+          if (jobs.length > 1) out.push(t(`Στην Κύπρο έχω δουλέψει σε ${numFem(jobs.length)} εταιρείες.`, `In Cyprus I have worked at ${numEn(jobs.length)} companies.`, `На Кипре я ${c.g('работал', 'работала')} в ${jobs.length} компаниях.`))
+          return [...out, ...jobs.map((j) => jobLine(c, j))]
+        },
+      },
     ],
   },
   {
@@ -345,6 +393,50 @@ export const TOPICS: Topic[] = [
           if (xs.includes('deposit')) out.push(t('Έχω μια κατάθεση στην τράπεζα.', 'I have a deposit in the bank.', 'У меня есть депозит в банке.'))
           if (xs.includes('realty')) out.push(t('Έχω ένα διαμέρισμα που το νοικιάζω.', 'I have an apartment that I rent out.', 'У меня есть квартира, которую я сдаю.'))
           return out
+        },
+      },
+      {
+        id: 'q07-invest-amount', title: 'Сколько денег в инвестициях?', fields: ['investments', 'investAmount'],
+        when: hasInvestments,
+        questions: Q(
+          t('Πόσα χρήματα έχετε σε επενδύσεις;', 'How much money do you have in investments?', 'Сколько денег у вас в инвестициях?'),
+          t('Πόσο είναι αυτό σε χρήματα;', 'How much is that in money?', 'Сколько это в деньгах?'),
+        ),
+        answer: (c) => {
+          const m = c.money('investAmount', 'Сумма инвестиций')
+          return [t(`Συνολικά είναι περίπου ${m.gr}.`, `In total it is about ${m.en}.`, `Всего примерно ${m.ru}.`)]
+        },
+      },
+      {
+        id: 'q07-banks', title: 'В каких банках у вас счета?', fields: ['banks', 'banksOther'],
+        questions: Q(
+          t('Σε ποιες τράπεζες έχετε λογαριασμούς;', 'Which banks do you have accounts with?', 'В каких банках у вас счета?'),
+          t('Σε ποια τράπεζα έχετε λογαριασμό;', 'Which bank do you have an account with?', 'В каком банке у вас счёт?'),
+          t('Έχετε τραπεζικούς λογαριασμούς στην Κύπρο;', 'Do you have bank accounts in Cyprus?', 'У вас есть банковские счета на Кипре?'),
+        ),
+        answer: (c) => {
+          const xs = c.picks(BANKS, 'banks').map((b) => b.t)
+          const other = typeof c.p.banksOther === 'string' ? c.p.banksOther.trim() : ''
+          if (other) xs.push({ gr: `στην τράπεζα ${other}`, en: other, ru: other })
+          if (!xs.length) return [triAll(hole('Банки'))]
+          const one = xs.length === 1
+          return [t(
+            `${one ? 'Έχω λογαριασμό' : 'Έχω λογαριασμούς'} ${joinGr(xs.map((x) => x.gr))}.`,
+            `I have ${one ? 'an account' : 'accounts'} at ${joinEn(xs.map((x) => x.en))}.`,
+            `У меня ${one ? 'счёт' : 'счета'} в ${joinRu(xs.map((x) => x.ru))}.`,
+          )]
+        },
+      },
+      {
+        id: 'q07-savings', title: 'Сколько денег на счетах?', fields: ['savings'],
+        questions: Q(
+          t('Πόσα χρήματα έχετε στους λογαριασμούς σας;', 'How much money do you have in your accounts?', 'Сколько денег у вас на счетах?'),
+          t('Πόσα λεφτά έχετε στην τράπεζα;', 'How much money do you have in the bank?', 'Сколько у вас денег в банке?'),
+          t('Τι ποσό έχετε στην τράπεζα;', 'What amount do you have in the bank?', 'Какая сумма у вас в банке?'),
+        ),
+        answer: (c) => {
+          const m = c.money('savings', 'Сумма на счетах')
+          return [t(`Στους λογαριασμούς μου έχω περίπου ${m.gr}.`, `I have about ${m.en} in my accounts.`, `На счетах у меня примерно ${m.ru}.`)]
         },
       },
       {
@@ -473,6 +565,7 @@ export const TOPICS: Topic[] = [
           return [
             t(`Δουλεύει ${sp.yoursNom.gr};`, `Does ${sp.yoursNom.en} work?`, `${capTri(sp.yoursNom).ru} работает?`),
             t('Πού δουλεύει;', `Where does ${sp.f ? 'she' : 'he'} work?`, `Где ${sp.f ? 'она' : 'он'} работает?`),
+            t('Τι δουλειά κάνει;', `What does ${sp.f ? 'she' : 'he'} do for a living?`, `Кем ${sp.f ? 'она' : 'он'} работает?`),
           ]
         },
         answer: (c) => {
@@ -651,6 +744,29 @@ export const TOPICS: Topic[] = [
           return out
         },
       },
+      {
+        id: 'q11-permit', title: 'Какой статус у родственников на Кипре?', fields: ['relatives', 'relativesCount', 'relativesPermit'],
+        when: hasRelatives,
+        questions: (c) => c.p.relativesCount === 'one'
+          ? [
+            t('Τι άδεια διαμονής έχει;', 'What residence permit does he or she have?', 'Какой у него (неё) вид на жительство?'),
+            t('Έχει νόμιμη άδεια διαμονής στην Κύπρο;', 'Does he or she have a legal residence permit in Cyprus?', 'У него (неё) есть законный ВНЖ на Кипре?'),
+          ]
+          : [
+            t('Τι άδεια διαμονής έχουν;', 'What residence permit do they have?', 'Какой у них вид на жительство?'),
+            t('Έχουν νόμιμη άδεια διαμονής στην Κύπρο;', 'Do they have a legal residence permit in Cyprus?', 'У них есть законный ВНЖ на Кипре?'),
+          ],
+        answer: (c) => {
+          const one = c.p.relativesCount === 'one'
+          const st = c.pick(RELATIVES_PERMITS, 'relativesPermit')
+          return [
+            st ? c.gt(one ? st.t.one : st.t.many) : triAll(hole('Статус родственников')),
+            one
+              ? t('Έχει όλα τα απαραίτητα χαρτιά.', 'He or she has all the necessary papers.', 'У него (неё) есть все нужные документы.')
+              : t('Έχουν όλα τα απαραίτητα χαρτιά.', 'They have all the necessary papers.', 'У них есть все нужные документы.'),
+          ]
+        },
+      },
     ],
   },
   {
@@ -769,6 +885,19 @@ export const TOPICS: Topic[] = [
         },
       },
       {
+        id: 'q15-email', title: 'Ваш email?', fields: ['email'],
+        questions: Q(
+          t('Ποιο είναι το email σας;', 'What is your email?', 'Какой у вас email?'),
+          t('Email;', 'Email?', 'Email?'),
+          t('Ποια είναι η ηλεκτρονική σας διεύθυνση;', 'What is your email address?', 'Какой у вас адрес электронной почты?'),
+        ),
+        answer: (c) => {
+          const e = typeof c.p.email === 'string' ? c.p.email.trim() : ''
+          if (!e) { const h = hole('Email'); return [t(`Το email μου είναι ${h}.`, `My email is ${h}.`, `Мой email: ${h}.`)] }
+          return [t(`Το email μου είναι ${e}.`, `My email is ${e}.`, `Мой email: ${e}.`), spellEmail(e)]
+        },
+      },
+      {
         id: 'q15-type', title: 'Дом или квартира?', fields: ['houseType', 'bedrooms'],
         questions: Q(
           t('Μένετε σε μονοκατοικία ή σε διαμέρισμα;', 'Do you live in a house or an apartment?', 'Вы живёте в доме или в квартире?'),
@@ -792,6 +921,7 @@ export const TOPICS: Topic[] = [
           t('Νοικιάζετε ή έχετε το δικό σας σπίτι;', 'Do you rent or do you have your own home?', 'Вы снимаете или у вас своё жильё?'),
           t('Νοικιάζετε;', 'Do you rent?', 'Вы снимаете жильё?'),
           t('Έχετε το δικό σας σπίτι;', 'Do you have your own home?', 'У вас есть своё жильё?'),
+          t('Έχετε ακίνητη περιουσία στην Κύπρο;', 'Do you own property in Cyprus?', 'У вас есть недвижимость на Кипре?'),
         ),
         answer: (c) => owns(c)
           ? [t('Έχω το δικό μου σπίτι.', 'I have my own home.', 'У меня своё жильё.')]
@@ -867,6 +997,30 @@ export const TOPICS: Topic[] = [
               return [t(`Όχι, έχω ακόμα ένα διαμέρισμα ${co.in.gr}.`, `No, I still have an apartment ${co.in.en}.`, `Нет, у меня ещё есть квартира ${co.in.ru}.`)]
             default:
               return [t('Όχι, δεν είχα δικό μου σπίτι εκεί.', 'No, I didn\'t have my own home there.', 'Нет, своего жилья там у меня не было.')]
+          }
+        },
+      },
+      {
+        id: 'q15-abroad', title: 'Есть недвижимость вне Кипра?', fields: ['oldHome', 'oldHomeSoldYear', 'country'],
+        questions: Q(
+          t('Έχετε ακίνητη περιουσία εκτός Κύπρου;', 'Do you own property outside Cyprus?', 'У вас есть недвижимость за пределами Кипра?'),
+          t('Έχετε ακίνητα στο εξωτερικό;', 'Do you have property abroad?', 'У вас есть недвижимость за границей?'),
+          t('Έχετε σπίτι ή διαμέρισμα στη χώρα σας;', 'Do you have a house or apartment in your country?', 'У вас есть дом или квартира на родине?'),
+        ),
+        answer: (c) => {
+          const co = c.country('country', 'Страна')
+          switch (c.p.oldHome) {
+            case 'kept':
+              return [t(`Ναι, έχω ένα διαμέρισμα ${co.in.gr}.`, `Yes, I have an apartment ${co.in.en}.`, `Да, у меня есть квартира ${co.in.ru}.`)]
+            case 'sold': {
+              const y = c.year('oldHomeSoldYear', 'Год продажи')
+              return [
+                t('Όχι, δεν έχω ακίνητη περιουσία εκτός Κύπρου.', 'No, I don\'t own any property outside Cyprus.', 'Нет, недвижимости за пределами Кипра у меня нет.'),
+                t(`Είχα ένα διαμέρισμα ${co.in.gr}, αλλά το πούλησα το ${y.gr}.`, `I had an apartment ${co.in.en}, but I sold it in ${y.en}.`, `У меня была квартира ${co.in.ru}, но я ${c.g('продал', 'продала')} её в ${y.ru} году.`),
+              ]
+            }
+            default:
+              return [t('Όχι, δεν έχω ακίνητη περιουσία εκτός Κύπρου.', 'No, I don\'t own any property outside Cyprus.', 'Нет, недвижимости за пределами Кипра у меня нет.')]
           }
         },
       },
@@ -1061,6 +1215,21 @@ export const TOPICS: Topic[] = [
         },
       },
       {
+        id: 'q20-grad', title: 'Когда вы окончили университет?', fields: ['gradYear'],
+        questions: Q(
+          t('Πότε τελειώσατε το πανεπιστήμιο;', 'When did you finish university?', 'Когда вы окончили университет?'),
+          t('Πότε αποφοιτήσατε;', 'When did you graduate?', 'Когда вы выпустились?'),
+          t('Τι χρονιά πήρατε το πτυχίο σας;', 'What year did you get your degree?', 'В каком году вы получили диплом?'),
+        ),
+        answer: (c) => {
+          const y = c.year('gradYear', 'Год окончания')
+          return [
+            t(`Τελείωσα το πανεπιστήμιο το ${y.gr}.`, `I finished university in ${y.en}.`, `Я ${c.g('окончил', 'окончила')} университет в ${y.ru} году.`),
+            t(`Πήρα το πτυχίο μου το ${y.gr}.`, `I got my degree in ${y.en}.`, `Диплом я ${c.g('получил', 'получила')} в ${y.ru} году.`),
+          ]
+        },
+      },
+      {
         id: 'q20-prof', title: 'Какая у вас профессия?', fields: ['profession', 'job'],
         questions: Q(t('Τι επάγγελμα έχετε;', 'What is your profession?', 'Какая у вас профессия?')),
         answer: (c) => {
@@ -1176,6 +1345,18 @@ export const TOPICS: Topic[] = [
             t('Ναι, έχω αρκετούς Κύπριους φίλους.', 'Yes, I have quite a few Cypriot friends.', 'Да, у меня довольно много друзей-киприотов.'),
             t(`Οι πιο καλοί μου φίλοι είναι ${n.gr}.`, `My closest friends are ${n.en}.`, `Мои самые близкие друзья — ${n.ru}.`),
           ]
+        },
+      },
+      {
+        id: 'q24-names', title: 'Назовите трёх друзей', fields: ['cyFriends'],
+        questions: Q(
+          t('Πείτε μου τα ονόματα τριών φίλων σας.', 'Tell me the names of three of your friends.', 'Назовите имена трёх ваших друзей.'),
+          t('Πώς λένε τους φίλους σας;', 'What are your friends\' names?', 'Как зовут ваших друзей?'),
+          t('Τρεις φίλοι σας. Πώς λέγονται;', 'Three of your friends. What are their names?', 'Трое ваших друзей. Как их зовут?'),
+        ),
+        answer: (c) => {
+          const n = c.text('cyFriends', 'Имена друзей')
+          return [t(`Οι φίλοι μου είναι ${n.gr}.`, `My friends are ${n.en}.`, `Мои друзья — ${n.ru}.`)]
         },
       },
       {

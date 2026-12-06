@@ -84,6 +84,52 @@ export const JOB_DUTIES: Choice[] = [
   c('computer', 'Работаю за компьютером', g('Δουλεύω κυρίως στον υπολογιστή.', 'I mostly work on the computer.', 'В основном работаю за компьютером.')),
 ]
 
+/** Место работы на Кипре (даты — как в выписке соцстраха). from/to: «ГГГГ-ММ», пустой to — работаю сейчас. */
+export interface CyJob {
+  id: string
+  employer?: string
+  from?: string
+  to?: string
+}
+
+/** Банки: t.gr — «в каком банке» (στην …), t.en/ru — название. */
+export const BANKS: Choice[] = [
+  c('boc', 'Bank of Cyprus', g('στην Τράπεζα Κύπρου', 'Bank of Cyprus', 'Bank of Cyprus')),
+  c('hellenic', 'Hellenic Bank', g('στην Ελληνική Τράπεζα', 'Hellenic Bank', 'Hellenic Bank')),
+  c('eurobank', 'Eurobank', g('στην Eurobank', 'Eurobank', 'Eurobank')),
+  c('alpha', 'Alpha Bank', g('στην Alpha Bank', 'Alpha Bank', 'Alpha Bank')),
+  c('astro', 'AstroBank', g('στην AstroBank', 'AstroBank', 'AstroBank')),
+  c('revolut', 'Revolut', g('στη Revolut', 'Revolut', 'Revolut')),
+]
+
+/** ВНЖ родственников на Кипре: фраза про одного человека и про нескольких. */
+export const RELATIVES_PERMITS: Choice<{ one: GTri; many: GTri }>[] = [
+  c('citizen', 'Граждане Кипра', {
+    one: g('Είναι Κύπριος πολίτης.', 'He or she is a Cypriot citizen.', 'Он(а) гражданин(-ка) Кипра.'),
+    many: g('Είναι Κύπριοι πολίτες.', 'They are Cypriot citizens.', 'Они граждане Кипра.'),
+  }),
+  c('eu', 'Граждане ЕС', {
+    one: g('Είναι πολίτης της Ευρωπαϊκής Ένωσης.', 'He or she is an EU citizen.', 'Он(а) гражданин(-ка) ЕС.'),
+    many: g('Είναι πολίτες της Ευρωπαϊκής Ένωσης.', 'They are EU citizens.', 'Они граждане ЕС.'),
+  }),
+  c('permanent', 'ПМЖ', {
+    one: g('Έχει άδεια μόνιμης διαμονής.', 'He or she has a permanent residence permit.', 'У него (неё) постоянный вид на жительство.'),
+    many: g('Έχουν άδεια μόνιμης διαμονής.', 'They have a permanent residence permit.', 'У них постоянный вид на жительство.'),
+  }),
+  c('work', 'ВНЖ с правом работы', {
+    one: g('Έχει άδεια διαμονής και εργασίας.', 'He or she has a residence and work permit.', 'У него (неё) вид на жительство с правом работы.'),
+    many: g('Έχουν άδεια διαμονής και εργασίας.', 'They have a residence and work permit.', 'У них вид на жительство с правом работы.'),
+  }),
+  c('temp', 'Временный ВНЖ (pink slip)', {
+    one: g('Έχει άδεια προσωρινής διαμονής.', 'He or she has a temporary residence permit.', 'У него (неё) временный вид на жительство.'),
+    many: g('Έχουν άδεια προσωρινής διαμονής.', 'They have a temporary residence permit.', 'У них временный вид на жительство.'),
+  }),
+  c('protection', 'Временная защита (украинцы)', {
+    one: g('Έχει καθεστώς προσωρινής προστασίας.', 'He or she has temporary protection status.', 'У него (неё) статус временной защиты.'),
+    many: g('Έχουν καθεστώς προσωρινής προστασίας.', 'They have temporary protection status.', 'У них статус временной защиты.'),
+  }),
+]
+
 export const INVESTMENTS: Choice<null>[] = [
   c('none', 'Нет', null),
   c('stocks', 'Акции / фонды', null),
@@ -375,7 +421,7 @@ export const MISS: Choice[] = [
 
 export type FieldType =
   | 'gender' | 'text' | 'textarea' | 'name' | 'date' | 'year' | 'number' | 'time' | 'bool'
-  | 'select' | 'multi' | 'city' | 'country' | 'children'
+  | 'select' | 'multi' | 'city' | 'country' | 'children' | 'jobs'
 
 export interface FieldDef {
   key: string
@@ -411,6 +457,7 @@ const GR_HINT = 'Пишите греческими буквами — так, к
 const married = (p: Profile) => p.marital === 'married' || p.marital === 'partner'
 const working = (p: Profile) => p.workStatus && p.workStatus !== 'none'
 const owns = (p: Profile) => p.tenure === 'own'
+const hasRelatives = (p: Profile) => typeof p.relatives === 'string' && p.relatives.trim().length > 0
 
 export const FIELDS: FieldDef[] = [
   // обо мне
@@ -430,6 +477,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'address', label: 'Адрес (улица, дом, кв.)', type: 'text', section: 'move', hint: 'Как в документах, можно греческими буквами.', placeholder: 'Οδός Αγίου Ανδρέα 25, διαμέρισμα 3' },
   { key: 'postcode', label: 'Почтовый индекс', type: 'text', section: 'move', placeholder: '4040' },
   { key: 'phone', label: 'Телефон', type: 'text', section: 'move', placeholder: '99 123456' },
+  { key: 'email', label: 'Email', type: 'text', section: 'move', placeholder: 'ivan.petrov@gmail.com', hint: 'Латиницей. В ответе адрес продиктуется по-гречески: @ — «παπάκι», точка — «τελεία».' },
   { key: 'houseType', label: 'Тип жилья', type: 'select', section: 'move', options: opts(HOUSE_TYPE) },
   { key: 'bedrooms', label: 'Спален', type: 'number', section: 'move' },
   { key: 'tenure', label: 'Снимаете или своё', type: 'select', section: 'move', options: opts(TENURE) },
@@ -448,11 +496,16 @@ export const FIELDS: FieldDef[] = [
   { key: 'jobCustom', label: 'Своя должность (по-гречески)', type: 'text', section: 'work', placeholder: 'αρχιτέκτονας', hint: 'Если нет в списке. В нужном роде.', showIf: working },
   { key: 'employer', label: 'Компания', type: 'text', section: 'work', placeholder: 'Wargaming', showIf: working },
   { key: 'workSince', label: 'Работаете там с (год)', type: 'year', section: 'work', showIf: working },
+  { key: 'cyJobs', label: 'Все места работы на Кипре', type: 'jobs', section: 'work', hint: 'Включая текущее. Даты сверьте с выпиской соцстраха (Social Insurance) — их могут сравнить.' },
   { key: 'duties', label: 'Что делаете на работе', type: 'multi', section: 'work', options: opts(JOB_DUTIES), showIf: working },
   { key: 'workMode', label: 'Формат работы', type: 'select', section: 'work', options: opts(WORK_MODE), showIf: working },
   { key: 'salary', label: 'Зарплата в месяц (gross), €', type: 'number', section: 'work' },
   { key: 'bonus', label: 'Годовой бонус, € (0 — нет)', type: 'number', section: 'work' },
   { key: 'investments', label: 'Инвестиции', type: 'multi', section: 'work', options: opts(INVESTMENTS) },
+  { key: 'investAmount', label: 'Сколько в инвестициях, € (примерно)', type: 'number', section: 'work', showIf: (p) => Array.isArray(p.investments) && p.investments.some((x: string) => x !== 'none') },
+  { key: 'banks', label: 'Банки, где есть счета', type: 'multi', section: 'work', options: opts(BANKS) },
+  { key: 'banksOther', label: 'Другой банк (название)', type: 'text', section: 'work', placeholder: 'Wise' },
+  { key: 'savings', label: 'Сколько на счетах, € (примерно)', type: 'number', section: 'work' },
   { key: 'dividends', label: 'Дивиденды в год, € (0 — нет)', type: 'number', section: 'work' },
 
   // семья
@@ -471,6 +524,8 @@ export const FIELDS: FieldDef[] = [
   { key: 'prevMarriage', label: 'Был предыдущий брак', type: 'bool', section: 'family' },
   { key: 'prevMarriageText', label: 'О предыдущем браке (по-гречески)', type: 'textarea', section: 'family', placeholder: 'Ήμουν παντρεμένος πριν, αλλά χωρίσαμε το 2012. Δεν έχω άλλα παιδιά.', showIf: (p) => p.prevMarriage },
   { key: 'relatives', label: 'Родственники на Кипре (по-гречески, пусто — нет)', type: 'textarea', section: 'family', placeholder: 'Η αδερφή μου μένει στη Λάρνακα.' },
+  { key: 'relativesCount', label: 'Сколько их', type: 'select', section: 'family', options: [{ value: 'one', label: 'Один человек' }, { value: 'many', label: 'Несколько' }], showIf: hasRelatives },
+  { key: 'relativesPermit', label: 'Какой у них статус на Кипре', type: 'select', section: 'family', options: opts(RELATIVES_PERMITS), hint: 'Могут проверить их документы.', showIf: hasRelatives },
 
   // родители
   { key: 'parentsCity', label: 'Где живут родители', type: 'city', section: 'parents', places: CITIES },
@@ -500,7 +555,7 @@ export const FIELDS: FieldDef[] = [
   { key: 'religion', label: 'Религия', type: 'select', section: 'life', options: opts(RELIGION) },
   { key: 'churchFreq', label: 'Ходите в церковь', type: 'select', section: 'life', options: opts(CHURCH_FREQ) },
   { key: 'church', label: 'Какая церковь (род. падеж)', type: 'text', section: 'life', hint: 'Будет: «στην εκκλησία …». Пример: του Αγίου Νικολάου.', placeholder: 'του Αγίου Νικολάου' },
-  { key: 'cyFriends', label: 'Имена друзей-киприотов', type: 'text', section: 'life', hint: GR_HINT, placeholder: 'Ανδρέας και Μαρία' },
+  { key: 'cyFriends', label: 'Имена друзей-киприотов (лучше троих)', type: 'text', section: 'life', hint: 'Могут попросить просто назвать трёх друзей. ' + GR_HINT, placeholder: 'ο Ανδρέας, η Μαρία και ο Γιώργος' },
   { key: 'cyFriendsMet', label: 'Где познакомились', type: 'select', section: 'life', options: opts(MET_PLACES) },
   { key: 'wakeTime', label: 'Встаю в', type: 'time', section: 'life' },
   { key: 'workStart', label: 'Начинаю работать в', type: 'time', section: 'life' },
@@ -607,6 +662,7 @@ export function isFieldFilled(f: FieldDef, p: Profile): boolean {
     case 'country': return !!(v?.id || v?.name?.trim())
     case 'multi': return Array.isArray(v) && v.length > 0
     case 'children': return Array.isArray(v)
+    case 'jobs': return (Array.isArray(v) && v.length > 0) || p.workStatus === 'none'
     case 'bool': return typeof v === 'boolean'
     case 'number':
     case 'year': return v !== undefined && v !== null && v !== ''
@@ -615,4 +671,4 @@ export function isFieldFilled(f: FieldDef, p: Profile): boolean {
 }
 
 /** Необязательные поля не влияют на прогресс анкеты. */
-export const OPTIONAL_FIELDS = new Set(['moveReasonCustom', 'jobCustom', 'relatives', 'postcode', 'prevMarriage', 'prevMarriageText', 'church', 'bonus', 'dividends', 'investments', 'langs', 'petName', 'lastTripPlace', 'lastTripDate'])
+export const OPTIONAL_FIELDS = new Set(['moveReasonCustom', 'jobCustom', 'relatives', 'postcode', 'prevMarriage', 'prevMarriageText', 'church', 'bonus', 'dividends', 'investments', 'langs', 'petName', 'lastTripPlace', 'lastTripDate', 'banksOther', 'investAmount'])

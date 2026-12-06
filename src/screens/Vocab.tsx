@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Play, Search, Plus, Pencil, Trash2 } from 'lucide-react'
+import { ChevronRight, Play, Search, Plus, Pencil, Trash2, Ear } from 'lucide-react'
 import { useStore } from '../store'
 import { useNav } from '../router'
 import { CUSTOM_DECK_ID, useCtx, useDecks, vocabCardId, vocabGr } from '../content'
@@ -69,6 +69,7 @@ export function DeckDetail({ id }: { id: string }) {
           <Play size={17} fill="currentColor" /> Учить колоду
         </Btn>
         {custom && <Btn kind="soft" onClick={() => setEditing({ id: `u-${Date.now().toString(36)}`, gr: '', en: '', ru: '' })}><Plus size={17} /> Добавить</Btn>}
+        {d.id === 'docs' && <Btn kind="soft" onClick={() => push({ name: 'listen', mode: 'docs' })}><Ear size={17} /> На слух</Btn>}
       </div>
 
       {editing && <VocabForm v={editing} onClose={() => setEditing(null)} />}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { FIELD_BY_KEY, SCHOOLS, type Child, type FieldDef, type NameValue, type Profile } from '../data/profile'
+import { FIELD_BY_KEY, SCHOOLS, type Child, type CyJob, type FieldDef, type NameValue, type Profile } from '../data/profile'
 import { CITIES, guessFem, placeNom, type KnownPlace, type PlaceValue } from '../lib/grammar'
 import { useStore } from '../store'
 import { Chip, Segmented, cx } from './kit'
@@ -77,7 +77,43 @@ function Editor({ f, value, set }: { f: FieldDef; value: unknown; set: (v: unkno
       return <PlaceEditor value={value as PlaceValue} set={set} places={f.places ?? CITIES} kind={f.type} />
     case 'children':
       return <ChildrenEditor value={(value as Child[]) ?? []} set={set} />
+    case 'jobs':
+      return <JobsEditor value={(value as CyJob[]) ?? []} set={set} />
   }
+}
+
+function JobsEditor({ value, set }: { value: CyJob[]; set: (v: CyJob[]) => void }) {
+  const upd = (i: number, patch: Partial<CyJob>) => set(value.map((j, k) => (k === i ? { ...j, ...patch } : j)))
+  return (
+    <div className="space-y-3">
+      {value.length === 0 && <div className="text-[14px] text-muted">Пока пусто. Добавьте места по порядку, начиная с первого.</div>}
+      {value.map((j, i) => (
+        <div key={j.id} className="space-y-2.5 rounded-2xl bg-bg p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-semibold text-muted">Место {i + 1}</span>
+            <button onClick={() => set(value.filter((_, k) => k !== i))} className="flex h-8 w-8 items-center justify-center rounded-full text-bad active:bg-bad-soft" aria-label="Удалить">
+              <Trash2 size={17} />
+            </button>
+          </div>
+          <input value={j.employer ?? ''} placeholder="Компания: Wargaming" onChange={(e) => upd(i, { employer: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block min-w-0">
+              <span className="mb-1 block text-[12px] text-muted">С (месяц и год)</span>
+              <input type="month" value={j.from ?? ''} onChange={(e) => upd(i, { from: e.target.value })} />
+            </label>
+            <label className="block min-w-0">
+              <span className="mb-1 block text-[12px] text-muted">По (пусто — сейчас)</span>
+              <input type="month" value={j.to ?? ''} onChange={(e) => upd(i, { to: e.target.value })} />
+            </label>
+          </div>
+        </div>
+      ))}
+      <button onClick={() => set([...value, { id: Math.random().toString(36).slice(2, 9) }])}
+        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line text-[15px] font-semibold text-accent active:bg-accent-soft">
+        <Plus size={18} /> Добавить место работы
+      </button>
+    </div>
+  )
 }
 
 function NameEditor({ value, set, placeholder, placeholderEn }: { value?: NameValue; set: (v: NameValue) => void; placeholder?: string; placeholderEn?: string }) {

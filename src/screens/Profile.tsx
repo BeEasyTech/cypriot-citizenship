@@ -10,6 +10,8 @@ import { cloudAvailable } from '../lib/telegram'
 import { exportJson, importJson, syncNow, useSync } from '../sync'
 import Reminders from './Reminders'
 
+const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
 function useSectionFill() {
   const profile = useStore((s) => s.profile)
   return useMemo(() => {
@@ -192,14 +194,22 @@ export function Settings() {
               <Cloud size={20} className={sync.status === 'error' ? 'text-bad' : 'text-ok'} />
               <div className="flex-1 text-[14px]">
                 <div className="font-semibold">Синхронизация через Telegram</div>
-                <div className="text-muted">
-                  {sync.status === 'saving' ? 'Сохраняю…' : sync.status === 'error' ? `Ошибка: ${sync.error}` : sync.last ? `Сохранено в ${new Date(sync.last).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : 'Включена'}
+                <div className={sync.status === 'error' ? 'text-bad' : 'text-muted'}>
+                  {sync.status === 'loading' ? 'Читаю облако…'
+                    : sync.status === 'saving' ? 'Сохраняю…'
+                    : sync.status === 'error' ? `Ошибка: ${sync.error}`
+                    : sync.last ? `Сохранено в ${hhmm(sync.last)}`
+                    : sync.pulled ? `Облако прочитано в ${hhmm(sync.pulled)}`
+                    : 'Включена'}
                 </div>
+                {sync.cloudCards !== null && (
+                  <div className="text-[13px] text-muted">Карточек с прогрессом в облаке: {sync.cloudCards}</div>
+                )}
               </div>
               <Btn kind="soft" onClick={() => syncNow()}>Сейчас</Btn>
             </div>
           ) : (
-            <div className="text-[14px] text-muted">Данные хранятся на этом устройстве. В Telegram включается облачная синхронизация между устройствами. Для переноса используйте файл.</div>
+            <div className="text-[14px] text-muted">Приложение открыто не в Telegram, поэтому прогресс хранится только на этом устройстве и в облако не попадает. Синхронизация между телефонами работает, когда приложение открыто через бота. Чтобы перенести данные отсюда, сделайте экспорт в файл и импортируйте его там.</div>
           )}
           <div className="flex flex-wrap gap-2">
             <Btn kind="soft" onClick={exportJson}><Download size={17} /> Экспорт в файл</Btn>

@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "audio:generate": "tsx scripts/generate-audio.ts"
+    "audio:generate": "tsx scripts/generate-audio.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@sentry/react": "^11.1.0",

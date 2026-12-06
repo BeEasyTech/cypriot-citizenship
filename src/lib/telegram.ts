@@ -1,11 +1,6 @@
 /* Минимальная обёртка над Telegram Mini App SDK (telegram-web-app.js). */
 
-interface CloudStorage {
-  setItem(key: string, value: string, cb?: (err: string | null, ok?: boolean) => void): void
-  getItem(key: string, cb: (err: string | null, value?: string) => void): void
-  getItems(keys: string[], cb: (err: string | null, values?: Record<string, string>) => void): void
-  removeItems(keys: string[], cb?: (err: string | null, ok?: boolean) => void): void
-}
+import type { KV } from './cloud-store'
 
 interface BackButton {
   show(): void
@@ -37,7 +32,7 @@ export interface TgWebApp {
   onEvent(ev: string, cb: () => void): void
   BackButton: BackButton
   HapticFeedback: HapticFeedback
-  CloudStorage: CloudStorage
+  CloudStorage: KV
 }
 
 declare global {
@@ -109,47 +104,12 @@ export const haptic = {
   select: () => tg()?.HapticFeedback.selectionChanged(),
 }
 
-/* ------------------------------------------------ CloudStorage (до 1024 ключей по 4096 символов) */
+/* ------------------------------------------------ CloudStorage (логика записи — в cloud-store.ts) */
 
-const CHUNK = 4000
-const META = 'gi_meta'
-
-const cs = () => {
+/** Хранилище Telegram, если оно есть в этой версии клиента. */
+export const cloudStorage = (): KV | undefined => {
   const w = tg()
   return w && w.isVersionAtLeast('6.9') ? w.CloudStorage : undefined
 }
 
-const call = <T,>(fn: (cb: (err: string | null, v?: T) => void) => void) =>
-  new Promise<T | undefined>((resolve, reject) => fn((err, v) => (err ? reject(new Error(err)) : resolve(v))))
-
-export const cloudAvailable = () => !!cs()
-
-export async function cloudLoad(): Promise<string | null> {
-  const c = cs()
-  if (!c) return null
-  const meta = await call<string>((cb) => c.getItem(META, cb))
-  if (!meta) return null
-  const { n } = JSON.parse(meta) as { n: number }
-  const keys = Array.from({ length: n }, (_, i) => `gi_${i}`)
-  const parts: string[] = []
-  for (let i = 0; i < keys.length; i += 50) {
-    const vals = await call<Record<string, string>>((cb) => c.getItems(keys.slice(i, i + 50), cb))
-    for (const k of keys.slice(i, i + 50)) parts.push(vals?.[k] ?? '')
-  }
-  return parts.join('')
-}
-
-export async function cloudSave(json: string): Promise<void> {
-  const c = cs()
-  if (!c) return
-  const n = Math.ceil(json.length / CHUNK)
-  if (n > 1000) throw new Error('Слишком много данных для облака Telegram')
-  const prevMeta = await call<string>((cb) => c.getItem(META, cb)).catch(() => undefined)
-  const prevN = prevMeta ? (JSON.parse(prevMeta).n as number) : 0
-  await Promise.all(Array.from({ length: n }, (_, i) => call<boolean>((cb) => c.setItem(`gi_${i}`, json.slice(i * CHUNK, (i + 1) * CHUNK), cb))))
-  await call<boolean>((cb) => c.setItem(META, JSON.stringify({ n, t: Date.now() }), cb))
-  if (prevN > n) {
-    const stale = Array.from({ length: prevN - n }, (_, i) => `gi_${n + i}`)
-    await call<boolean>((cb) => c.removeItems(stale, cb)).catch(() => undefined)
-  }
-}
+export const cloudAvailable = () => !!cloudStorage()

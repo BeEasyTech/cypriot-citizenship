@@ -197,7 +197,7 @@ export function Settings() {
                 <div className={sync.status === 'error' ? 'text-bad' : 'text-muted'}>
                   {sync.status === 'loading' ? 'Читаю облако…'
                     : sync.status === 'saving' ? 'Сохраняю…'
-                    : sync.status === 'error' ? `Ошибка: ${sync.error}`
+                    : sync.status === 'error' ? `Ошибка: ${sync.error}. Повторю автоматически.`
                     : sync.last ? `Сохранено в ${hhmm(sync.last)}`
                     : sync.pulled ? `Облако прочитано в ${hhmm(sync.pulled)}`
                     : 'Включена'}

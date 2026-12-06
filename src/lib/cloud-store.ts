@@ -31,23 +31,35 @@ export interface Meta {
 export const META_KEY = 'gi_meta'
 const CHUNK = 4000
 const MAX_CHUNKS = 900
-const WRITE_BATCH = 8
+const WRITE_BATCH = 4
 const READ_BATCH = 50
 /** Чужое поколение моложе этого не трогаем при уборке: возможно, другое устройство пишет его прямо сейчас. */
 const GC_GRACE_MS = 2 * 60_000
-export const CALL_TIMEOUT_MS = 10_000
+export const CALL_TIMEOUT_MS = 15_000
 
-export function call<T>(fn: (cb: (err: string | null, v?: T) => void) => void, ms = CALL_TIMEOUT_MS): Promise<T | undefined> {
+/** Приложение на экране? Пока Telegram свёрнут, страница заморожена — это время не считаем ожиданием. */
+const onScreen = () => (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState !== 'hidden'
+
+/** Вызов CloudStorage с тайм-аутом. Ждём только то время, пока приложение на экране. */
+export function call<T>(name: string, fn: (cb: (err: string | null, v?: T) => void) => void, ms = CALL_TIMEOUT_MS): Promise<T | undefined> {
   return new Promise<T | undefined>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Telegram не ответил вовремя')), ms)
+    const step = Math.min(1000, ms)
+    let waited = 0
+    const timer = setInterval(() => {
+      if (onScreen()) waited += step
+      if (waited >= ms) {
+        clearInterval(timer)
+        reject(new Error(`Telegram не ответил вовремя (${name})`))
+      }
+    }, step)
     try {
       fn((err, v) => {
-        clearTimeout(timer)
-        if (err) reject(new Error(String(err)))
+        clearInterval(timer)
+        if (err) reject(new Error(`${name}: ${String(err)}`))
         else resolve(v)
       })
     } catch (e) {
-      clearTimeout(timer)
+      clearInterval(timer)
       reject(e as Error)
     }
   })
@@ -82,7 +94,7 @@ const keyOf = (m: Meta, i: number) => (m.g ? `gi_${m.g}_${i}` : `gi_${i}`)
 const newGen = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
 export async function readMeta(c: KV): Promise<Meta | null> {
-  const raw = await call<string>((cb) => c.getItem(META_KEY, cb))
+  const raw = await call<string>('getItem', (cb) => c.getItem(META_KEY, cb))
   if (!raw) return null
   const m = JSON.parse(raw) as Meta
   if (typeof m?.n !== 'number') throw new Error('Облако: повреждён указатель')
@@ -97,7 +109,7 @@ export async function load(c: KV, known?: Meta | null): Promise<{ json: string |
   const parts: string[] = []
   for (let i = 0; i < keys.length; i += READ_BATCH) {
     const batch = keys.slice(i, i + READ_BATCH)
-    const vals = await call<Record<string, string>>((cb) => c.getItems(batch, cb))
+    const vals = await call<Record<string, string>>('getItems', (cb) => c.getItems(batch, cb))
     for (const k of batch) {
       const v = vals?.[k]
       if (!v) throw new Error('Облако: не хватает части данных')
@@ -115,32 +127,38 @@ export async function save(c: KV, json: string, prev?: Meta | null): Promise<Met
   if (parts.length > MAX_CHUNKS) throw new Error('Слишком много данных для облака Telegram')
   const meta: Meta = { v: 2, g: newGen(), n: parts.length, len: json.length, h: hash(json), t: Date.now() }
   for (let i = 0; i < parts.length; i += WRITE_BATCH) {
-    await Promise.all(parts.slice(i, i + WRITE_BATCH).map((p, j) => call<boolean>((cb) => c.setItem(keyOf(meta, i + j), p, cb))))
+    await Promise.all(parts.slice(i, i + WRITE_BATCH).map((p, j) => call<boolean>('setItem', (cb) => c.setItem(keyOf(meta, i + j), p, cb))))
   }
-  await call<boolean>((cb) => c.setItem(META_KEY, JSON.stringify(meta), cb))
+  await call<boolean>('setItem meta', (cb) => c.setItem(META_KEY, JSON.stringify(meta), cb))
   await cleanup(c, meta, prev).catch(() => undefined)
   return meta
 }
 
 /** Убрать куски старых копий (и недописанных, если они старше пары минут). */
 export async function cleanup(c: KV, keep: Meta, prev?: Meta | null, now = Date.now()): Promise<string[]> {
-  let stale: string[]
+  // Прошлую копию убираем всегда — её ключи известны и без getKeys.
+  const prevKeys = prev && genOf(prev) !== genOf(keep) ? Array.from({ length: prev.n }, (_, i) => keyOf(prev, i)) : []
+  await removeKeys(c, prevKeys)
+  // Остальной мусор (недописанные копии, старый формат) — если клиент умеет перечислять ключи.
+  let stale: string[] = []
   if (c.getKeys) {
-    const keys = (await call<string[]>((cb) => c.getKeys!(cb))) ?? []
+    const keys = (await call<string[]>('getKeys', (cb) => c.getKeys!(cb))) ?? []
     stale = keys.filter((k) => {
       if (k === META_KEY || !k.startsWith('gi_')) return false
       if (/^gi_\d+$/.test(k)) return true // старый формат
       const m = /^gi_([0-9a-z]+)-[0-9a-z]+_\d+$/.exec(k)
       if (!m) return false
       if (k.startsWith(`gi_${keep.g}_`)) return false
-      return now - parseInt(m[1], 36) > GC_GRACE_MS
+      return now - parseInt(m[1], 36) > GC_GRACE_MS && !prevKeys.includes(k)
     })
-  } else {
-    stale = prev && genOf(prev) !== genOf(keep) ? Array.from({ length: prev.n }, (_, i) => keyOf(prev, i)) : []
+    await removeKeys(c, stale)
   }
-  for (let i = 0; i < stale.length; i += READ_BATCH) {
-    const batch = stale.slice(i, i + READ_BATCH)
-    await call<boolean>((cb) => c.removeItems(batch, cb))
+  return [...prevKeys, ...stale]
+}
+
+async function removeKeys(c: KV, keys: string[]) {
+  for (let i = 0; i < keys.length; i += READ_BATCH) {
+    const batch = keys.slice(i, i + READ_BATCH)
+    await call<boolean>('removeItems', (cb) => c.removeItems(batch, cb))
   }
-  return stale
 }

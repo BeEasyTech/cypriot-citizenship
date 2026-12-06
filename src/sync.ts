@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import * as Sentry from '@sentry/react'
 import { cloudStorage } from './lib/telegram'
 import * as cloud from './lib/cloud-store'
 import type { KV, Meta } from './lib/cloud-store'
@@ -79,14 +80,21 @@ async function push(c: KV) {
   useSync.setState({ status: 'idle', error: undefined })
 }
 
+const reported = new Set<string>()
+
 function fail(e: unknown) {
   const msg = (e as Error)?.message || String(e)
-  useSync.setState({
-    status: 'error',
-    error: useSync.getState().loaded ? msg : `${msg}. Не смог прочитать облако — сохранение в него на паузе, чтобы не затереть прогресс. Повторю сам.`,
-  })
+  // В Sentry (если включён) — только текст ошибки, без данных; каждую ошибку один раз за запуск.
+  if (!reported.has(msg)) {
+    reported.add(msg)
+    Sentry.captureMessage(`sync: ${msg}`, { level: 'warning', tags: { loaded: String(useSync.getState().loaded) } })
+  }
   clearTimeout(retryTimer)
   retryDelay = Math.min(retryDelay ? retryDelay * 2 : 5_000, 60_000)
+  useSync.setState({
+    status: 'error',
+    error: useSync.getState().loaded ? msg : `${msg}. Не смог прочитать облако — сохранение в него на паузе, чтобы не затереть прогресс`,
+  })
   retryTimer = setTimeout(() => void syncNow(), retryDelay)
 }
 

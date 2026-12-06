@@ -128,7 +128,7 @@ test('уборка не трогает свежее чужое поколени�
 })
 
 test('зависший вызов Telegram завершается ошибкой по таймауту', async () => {
-  await assert.rejects(cloud.call(() => {}, 30), /не ответил/)
+  await assert.rejects(cloud.call('getItem', () => {}, 30), /не ответил вовремя \(getItem\)/)
 })
 
 /* ---------- sync: перенос на новый телефон ---------- */
@@ -188,6 +188,25 @@ test('если другое устройство записало своё, пе
   assert.ok(ids.includes('b-0'))
   assert.ok(ids.includes('a-0'))
   assert.equal(ids.length, 16)
+})
+
+test('пока приложение свёрнуто, тайм-аут не идёт', async () => {
+  const doc = (globalThis as unknown as { document: { visibilityState: string } }).document
+  doc.visibilityState = 'hidden'
+  let answer: ((e: string | null, v?: string) => void) | undefined
+  const p = cloud.call<string>('getItem', (cb) => { answer = cb }, 50)
+  await tick(200) // «свёрнуто» дольше тайм-аута
+  doc.visibilityState = 'visible'
+  answer!(null, 'ok')
+  assert.equal(await p, 'ok')
+})
+
+test('без getKeys старая копия всё равно убирается', async () => {
+  const kv = new MockKV()
+  ;(kv as Partial<MockKV>).getKeys = undefined
+  const m1 = await cloud.save(kv, JSON.stringify(stateWith(100)))
+  await cloud.save(kv, JSON.stringify(stateWith(120)), m1)
+  assert.ok(![...kv.data.keys()].some((k) => k.startsWith(`gi_${m1.g}_`)))
 })
 
 test('без изменений повторно не пишем', async () => {

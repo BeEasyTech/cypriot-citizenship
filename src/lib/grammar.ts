@@ -2,6 +2,9 @@ import type { Tri } from '../types'
 
 /** Маркер незаполненного поля анкеты: ⟨Город рождения⟩. */
 export const hole = (label: string) => `⟨${label}⟩`
+
+/** Сколько ⟨пропусков⟩ в ответе. */
+export const countHoles = (lines: { gr: string }[]) => lines.reduce((n, l) => n + (l.gr.match(/⟨[^⟩]+⟩/g)?.length ?? 0), 0)
 export const HOLE_RE = /⟨([^⟩]+)⟩/g
 export const hasHoles = (s: string) => /⟨[^⟩]+⟩/.test(s)
 

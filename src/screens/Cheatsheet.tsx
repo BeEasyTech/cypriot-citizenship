@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Printer, Copy, Check, Share2, AlertCircle } from 'lucide-react'
 import { useStore } from '../store'
-import { answerOf, isActive, useCtx, useTopics } from '../content'
+import { answerOf, isActive, toCheck, useCtx, useTopics } from '../content'
 import { tg } from '../lib/telegram'
 import { Screen, Btn, Segmented, Toggle, Holey } from '../ui/kit'
 import { countHoles } from '../ui/fields'
@@ -15,6 +15,9 @@ export default function Cheatsheet() {
   const ctx = useCtx()
   const topics = useTopics()
   const overrides = useStore((s) => s.overrides)
+  const confirmed = useStore((s) => s.confirmed)
+  const profile = useStore((s) => s.profile)
+  const unchecked = toCheck(topics, ctx, { overrides, confirmed, profile }).length
   const name = useStore((s) => s.profile.name?.gr?.trim())
   const [langs, setLangs] = useState<Langs>('en')
   const [allQ, setAllQ] = useState(false)
@@ -80,6 +83,8 @@ export default function Cheatsheet() {
           </div>
         )}
       </div>
+
+      {unchecked > 0 && <div className="mt-3 rounded-xl bg-warn-soft p-3 text-[14px] text-warn print:hidden">Непроверенных ответов: {unchecked}. Подтвердите их на главной, прежде чем печатать.</div>}
 
       <article className="cheat card mt-4 p-4 print:mt-0 print:p-0 print:shadow-none">
         <h2 className="mb-3 text-[17px] font-bold print:text-[13pt]">

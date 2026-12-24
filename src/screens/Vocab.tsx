@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronRight, Play, Search, Plus, Pencil, Trash2, Ear } from 'lucide-react'
 import { useStore } from '../store'
 import { useNav } from '../router'
-import { CUSTOM_DECK_ID, useCtx, useDecks, vocabCardId, vocabGr } from '../content'
+import { CUSTOM_DECK_ID, useCtx, useDecks, useLearnedAt, vocabCardId, vocabGr } from '../content'
 import { mastery } from '../lib/srs'
 import type { VocabItem } from '../types'
 import { Screen, Ring, SpeakBtn, Btn, Toggle, cx, Empty } from '../ui/kit'
@@ -10,6 +10,7 @@ import { Screen, Ring, SpeakBtn, Btn, Toggle, cx, Empty } from '../ui/kit'
 export function VocabList() {
   const decks = useDecks()
   const cards = useStore((s) => s.cards)
+  const learned = useLearnedAt()
   const disabled = useStore((s) => s.settings.disabledDecks)
   const toggleDeck = useStore((s) => s.toggleDeck)
   const push = useNav((n) => n.push)
@@ -21,7 +22,7 @@ export function VocabList() {
       <div className="card mt-3 divide-y divide-line overflow-hidden">
         {decks.map((d) => {
           const ids = d.items.flatMap((v) => [vocabCardId(v.id, 'r'), vocabCardId(v.id, 'p')])
-          const m = ids.length ? ids.reduce((a, id) => a + mastery(cards[id]), 0) / ids.length : 0
+          const m = ids.length ? ids.reduce((a, id) => a + mastery(cards[id], learned), 0) / ids.length : 0
           const off = disabled.includes(d.id)
           return (
             <div key={d.id} className={cx('flex items-center gap-3 px-4 py-3', off && 'opacity-55')}>
@@ -48,6 +49,7 @@ export function DeckDetail({ id }: { id: string }) {
   const d = decks.find((x) => x.id === id)
   const ctx = useCtx()
   const cards = useStore((s) => s.cards)
+  const learned = useLearnedAt()
   const push = useNav((n) => n.push)
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<VocabItem | null>(null)
@@ -88,7 +90,7 @@ export function DeckDetail({ id }: { id: string }) {
       <div className="card mt-3 divide-y divide-line overflow-hidden">
         {items.map((v) => {
           const gr = vocabGr(v, ctx)
-          const m = (mastery(cards[vocabCardId(v.id, 'r')]) + mastery(cards[vocabCardId(v.id, 'p')])) / 2
+          const m = (mastery(cards[vocabCardId(v.id, 'r')], learned) + mastery(cards[vocabCardId(v.id, 'p')], learned)) / 2
           return (
             <div key={v.id} className="flex items-start gap-2 px-4 py-3">
               <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: m ? `color-mix(in srgb, var(--ok) ${Math.round(m * 100)}%, var(--border))` : 'var(--border)' }} />

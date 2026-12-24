@@ -22,6 +22,8 @@ export interface QItem {
   fields?: string[]
   /** Вопрос актуален только при условии (например, есть дети). */
   when?: (c: Ctx) => boolean
+  /** В ответе есть факты, которых нет в анкете («хожу в таверну», «подаю декларацию»): перед заучиванием их нужно подтвердить. */
+  claims?: boolean | ((c: Ctx) => boolean)
 }
 
 export interface Topic {
@@ -33,6 +35,8 @@ export interface Topic {
 }
 
 const t = tri
+/** Ответ целиком неизвестен: в анкете не указано нужное поле. */
+const gap = (label: string): Tri[] => [triAll(hole(label))]
 const Q = (...qs: Tri[]) => () => qs
 
 /* ------------------------------------------------ общие помощники */
@@ -216,7 +220,7 @@ export const TOPICS: Topic[] = [
     id: 't04', num: 4, title: 'Переезд на Кипр', emoji: '✈️',
     items: [
       {
-        id: 'q04-why', title: 'Почему вы переехали на Кипр?', fields: ['moveReasons', 'moveReasonCustom'],
+        id: 'q04-why', title: 'Почему вы переехали на Кипр?', claims: true, fields: ['moveReasons', 'moveReasonCustom'],
         questions: Q(t('Γιατί μετακομίσατε στην Κύπρο;', 'Why did you move to Cyprus?', 'Почему вы переехали на Кипр?')),
         answer: (c) => {
           const out: Tri[] = c.picks(MOVE_REASONS, 'moveReasons').map((r) => {
@@ -268,12 +272,13 @@ export const TOPICS: Topic[] = [
     id: 't06', num: 6, title: 'Работа', emoji: '💼',
     items: [
       {
-        id: 'q06-work', title: 'Вы работаете?', fields: ['workStatus'],
+        id: 'q06-work', title: 'Вы работаете?', claims: (c) => c.p.workStatus === 'none', fields: ['workStatus'],
         questions: Q(
           t('Δουλεύετε;', 'Do you work?', 'Вы работаете?'),
           t('Εργάζεστε;', 'Are you employed?', 'Вы работаете?'),
         ),
         answer: (c) => {
+          if (!c.p.workStatus) return gap('Работаете ли вы')
           switch (c.p.workStatus) {
             case 'own': return [t('Ναι, έχω τη δική μου επιχείρηση.', 'Yes, I have my own business.', 'Да, у меня свой бизнес.')]
             case 'none': return [
@@ -305,6 +310,7 @@ export const TOPICS: Topic[] = [
             out.push(t(`Δουλεύω στην εταιρεία ${e.gr}, ${city.in.gr}.`, `I work at ${e.en}, ${city.in.en}.`, `Я работаю в компании ${e.ru}, ${city.in.ru}.`))
             if (c.p.workMode === 'hybrid') out.push(t('Μερικές μέρες δουλεύω στο γραφείο και μερικές από το σπίτι.', 'Some days I work at the office and some from home.', 'Несколько дней работаю в офисе, несколько — из дома.'))
             else if (c.p.workMode === 'remote') out.push(t('Συνήθως δουλεύω από το σπίτι.', 'I usually work from home.', 'Обычно работаю из дома.'))
+            else if (!c.p.workMode) out.push(...gap('Формат работы'))
             else out.push(t('Πηγαίνω στο γραφείο κάθε μέρα.', 'I go to the office every day.', 'Каждый день езжу в офис.'))
           }
           if (c.num('workSince')) {
@@ -330,7 +336,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q06-history', title: 'Где и когда вы работали на Кипре?', fields: ['cyJobs'],
+        id: 'q06-history', title: 'Где и когда вы работали на Кипре?', claims: (c) => !cyJobs(c).length, fields: ['cyJobs'],
         questions: Q(
           t('Πού έχετε δουλέψει στην Κύπρο;', 'Where have you worked in Cyprus?', 'Где вы работали на Кипре?'),
           t('Σε ποιες εταιρείες δουλέψατε στην Κύπρο;', 'Which companies did you work for in Cyprus?', 'В каких компаниях вы работали на Кипре?'),
@@ -339,8 +345,8 @@ export const TOPICS: Topic[] = [
         answer: (c) => {
           const jobs = cyJobs(c)
           if (!jobs.length) {
-            return isWorking(c)
-              ? [triAll(hole('Места работы с датами'))]
+            return isWorking(c) || !c.p.workStatus
+              ? gap('Места работы с датами')
               : [t('Δεν έχω δουλέψει στην Κύπρο.', 'I have not worked in Cyprus.', `Я не ${c.g('работал', 'работала')} на Кипре.`)]
           }
           const out: Tri[] = []
@@ -373,7 +379,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q07-bonus', title: 'У вас есть бонусы?', fields: ['bonus'],
+        id: 'q07-bonus', title: 'У вас есть бонусы?', claims: (c) => c.num('bonus') === undefined, fields: ['bonus'],
         questions: Q(t('Έχετε μπόνους;', 'Do you get a bonus?', 'У вас есть бонусы?')),
         answer: (c) => {
           const b = c.num('bonus')
@@ -383,7 +389,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q07-invest', title: 'У вас есть инвестиции?', fields: ['investments'],
+        id: 'q07-invest', title: 'У вас есть инвестиции?', claims: (c) => !c.has('investments'), fields: ['investments'],
         questions: Q(t('Έχετε επενδύσεις;', 'Do you have investments?', 'У вас есть инвестиции?')),
         answer: (c) => {
           const xs = (Array.isArray(c.p.investments) ? c.p.investments : []).filter((x: string) => x !== 'none')
@@ -440,7 +446,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q07-div', title: 'У вас есть дивиденды?', fields: ['dividends'],
+        id: 'q07-div', title: 'У вас есть дивиденды?', claims: (c) => c.num('dividends') === undefined, fields: ['dividends'],
         questions: Q(t('Έχετε μερίσματα;', 'Do you receive dividends?', 'Вы получаете дивиденды?')),
         answer: (c) => {
           if (!c.num('dividends')) return [t('Όχι, δεν έχω μερίσματα.', 'No, I don\'t have dividends.', 'Нет, дивидендов у меня нет.')]
@@ -487,6 +493,7 @@ export const TOPICS: Topic[] = [
         id: 'q08-kids', title: 'У вас есть дети?', fields: ['children'],
         questions: Q(t('Έχετε παιδιά;', 'Do you have children?', 'У вас есть дети?')),
         answer: (c) => {
+          if (!Array.isArray(c.p.children)) return gap('Есть ли дети')
           const ks = kids(c)
           if (!ks.length) return [t('Όχι, δεν έχω παιδιά.', 'No, I don\'t have children.', 'Нет, детей у меня нет.')]
           const sons = ks.filter((k) => k.gender !== 'f').length
@@ -558,7 +565,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q08-spouse-work', title: 'Супруг(а) работает? Где?', fields: ['spouseWorks', 'spouseJob', 'spouseEmployer'],
+        id: 'q08-spouse-work', title: 'Супруг(а) работает? Где?', claims: (c) => c.p.spouseWorks === false, fields: ['spouseWorks', 'spouseJob', 'spouseEmployer'],
         when: isMarried,
         questions: (c) => {
           const sp = spouse(c)
@@ -570,6 +577,7 @@ export const TOPICS: Topic[] = [
         },
         answer: (c) => {
           const sp = spouse(c)
+          if (c.p.spouseWorks === undefined) return gap('Работает ли супруг(а)')
           if (c.p.spouseWorks === false) {
             return [
               t('Όχι, δεν δουλεύει.', `No, ${sp.f ? 'she' : 'he'} doesn't work.`, `Нет, ${sp.f ? 'она' : 'он'} не работает.`),
@@ -586,11 +594,12 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q08-spouse-salary', title: 'Какая зарплата у супруга(-и)?', fields: ['spouseSalary'],
+        id: 'q08-spouse-salary', title: 'Какая зарплата у супруга(-и)?', fields: ['spouseWorks', 'spouseSalary'],
         when: isMarried,
         questions: Q(t('Τι μισθό έχει;', 'What is the salary?', 'Какая у него/неё зарплата?')),
         answer: (c) => {
           const sp = spouse(c)
+          if (c.p.spouseWorks === undefined) return gap('Работает ли супруг(а)')
           if (c.p.spouseWorks === false) return [t('Δεν δουλεύει, οπότε δεν έχει μισθό.', `${sp.f ? 'She' : 'He'} doesn't work, so there is no salary.`, `${sp.f ? 'Она' : 'Он'} не работает, поэтому зарплаты нет.`)]
           const m = c.money('spouseSalary', 'Зарплата супруга(-и)')
           return [t(`Ο μισθός ${sp.gen} είναι ${m.gr} τον μήνα.`, `${sp.f ? 'Her' : 'His'} salary is ${m.en} per month.`, `${sp.f ? 'Её' : 'Его'} зарплата — ${m.ru} в месяц.`)]
@@ -650,6 +659,7 @@ export const TOPICS: Topic[] = [
         questions: Q(t('Πού μένουν οι γονείς σας;', 'Where do your parents live?', 'Где живут ваши родители?')),
         answer: (c) => {
           const ci = c.city('parentsCity', 'Город родителей'), co = c.country('parentsCountry', 'Страна родителей')
+          if (!c.p.fatherStatus || !c.p.motherStatus) return gap('Отец и мать: работают, на пенсии…')
           const fd = c.p.fatherStatus === 'deceased', md = c.p.motherStatus === 'deceased'
           if (fd && md) return [t('Δυστυχώς, οι γονείς μου δεν ζουν πια.', 'Unfortunately, my parents are no longer alive.', 'К сожалению, моих родителей уже нет в живых.')]
           const where = t(`${ci.in.gr}, ${co.in.gr}`, `${ci.in.en}, ${co.in.en}`, `${ci.in.ru}, ${co.in.ru}`)
@@ -677,6 +687,7 @@ export const TOPICS: Topic[] = [
             const st = c.p[`${who}Status`]
             if (st === 'retired') return t(`${W.gr} είναι συνταξιούχος.`, `${W.en} is retired.`, `${W.ru} на пенсии.`)
             if (st === 'deceased') return t(`${W.gr} δεν ζει πια.`, `${W.en} is no longer alive.`, `${W.ru} ${f ? 'умерла' : 'умер'}.`)
+            if (!st) return triAll(hole(f ? 'Мать: работает или на пенсии' : 'Отец: работает или на пенсии'))
             const j = c.text(`${who}Job`, f ? 'Кем работает мать' : 'Кем работает отец')
             return t(`${W.gr} δουλεύει ακόμα, είναι ${j.gr}.`, `${W.en} still works, ${f ? 'she' : 'he'} is a ${j.en}.`, `${W.ru} ещё работает, ${f ? 'она' : 'он'} — ${j.ru}.`)
           }
@@ -684,12 +695,13 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q09-names', title: 'Как зовут ваших родителей?', fields: ['fatherName', 'motherName'],
+        id: 'q09-names', title: 'Как зовут ваших родителей?', fields: ['fatherName', 'motherName', 'fatherStatus', 'motherStatus'],
         questions: Q(
           t('Πώς τους λένε;', 'What are their names?', 'Как их зовут?'),
           t('Πώς λένε τους γονείς σας;', 'What are your parents\' names?', 'Как зовут ваших родителей?'),
         ),
         answer: (c) => {
+          if (!c.p.fatherStatus || !c.p.motherStatus) return gap('Отец и мать: работают, на пенсии…')
           const f = c.name('fatherName', 'Имя отца'), m = c.name('motherName', 'Имя матери')
           const fd = c.p.fatherStatus === 'deceased', md = c.p.motherStatus === 'deceased'
           return [
@@ -704,7 +716,7 @@ export const TOPICS: Topic[] = [
     id: 't10', num: 10, title: 'Другая семья', emoji: '🔍',
     items: [
       {
-        id: 'q10-other', title: 'Есть ли другая жена/муж, другие дети?', fields: ['prevMarriage', 'prevMarriageText'],
+        id: 'q10-other', title: 'Есть ли другая жена/муж, другие дети?', claims: (c) => !c.p.prevMarriage, fields: ['prevMarriage', 'prevMarriageText'],
         questions: (c) => [
           t(
             c.g('Έχετε άλλη γυναίκα ή άλλα παιδιά;', 'Έχετε άλλον άντρα ή άλλα παιδιά;'),
@@ -720,7 +732,8 @@ export const TOPICS: Topic[] = [
         ],
         answer: (c) => {
           const txt = typeof c.p.prevMarriageText === 'string' ? c.p.prevMarriageText.trim() : ''
-          if (c.p.prevMarriage && txt) return [triAll(txt)]
+          if (c.p.prevMarriage === undefined) return gap('Был ли предыдущий брак')
+          if (c.p.prevMarriage) return txt ? [triAll(txt)] : gap('О предыдущем браке')
           return [t(
             `Όχι. Δεν έχω ${c.g('άλλη γυναίκα', 'άλλον άντρα')} και δεν έχω άλλα παιδιά.`,
             `No. I don't have another ${c.g('wife', 'husband')} and I don't have other children.`,
@@ -734,7 +747,7 @@ export const TOPICS: Topic[] = [
     id: 't11', num: 11, title: 'Родственники на Кипре', emoji: '🧑‍🤝‍🧑',
     items: [
       {
-        id: 'q11-relatives', title: 'Есть ли родственники на Кипре?', fields: ['relatives'],
+        id: 'q11-relatives', title: 'Есть ли родственники на Кипре?', claims: (c) => !hasRelatives(c), fields: ['relatives'],
         questions: Q(t('Έχετε συγγενείς στην Κύπρο;', 'Do you have relatives in Cyprus?', 'У вас есть родственники на Кипре?')),
         answer: (c) => {
           const txt = typeof c.p.relatives === 'string' ? c.p.relatives.trim() : ''
@@ -745,7 +758,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q11-permit', title: 'Какой статус у родственников на Кипре?', fields: ['relatives', 'relativesCount', 'relativesPermit'],
+        id: 'q11-permit', title: 'Какой статус у родственников на Кипре?', claims: true, fields: ['relatives', 'relativesCount', 'relativesPermit'],
         when: hasRelatives,
         questions: (c) => c.p.relativesCount === 'one'
           ? [
@@ -780,18 +793,19 @@ export const TOPICS: Topic[] = [
         ),
         answer: (c) => {
           const native = c.pick(LANGUAGES, 'nativeLang')
-          const others = c.picks(LANGUAGES, 'langs').filter((l) => l.value !== native?.value)
-          const all = [...(native ? [native.t] : []), ...others.map((l) => l.t)]
+          if (!native) return gap('Родной язык')
+          const others = c.picks(LANGUAGES, 'langs').filter((l) => l.value !== native.value)
+          const all = [native.t, ...others.map((l) => l.t)]
           const gr = joinGr([...all.map((x) => x.gr), 'λίγα ελληνικά'])
           const en = joinEn([...all.map((x) => x.en), 'a little Greek'])
           const ru = joinRu([...all.map((x) => x.ru), 'немного по-гречески'])
           const out = [t(`Μιλάω ${gr}.`, `I speak ${en}.`, `Я говорю: ${ru}.`)]
-          if (native) out.push(t(`Τα ${native.t.gr} είναι η μητρική μου γλώσσα.`, `${native.t.en} is my native language.`, `${cap(native.t.ru)} — мой родной язык.`))
+          out.push(t(`Τα ${native.t.gr} είναι η μητρική μου γλώσσα.`, `${native.t.en} is my native language.`, `${cap(native.t.ru)} — мой родной язык.`))
           return out
         },
       },
       {
-        id: 'q12-greek', title: 'Где и сколько учите греческий?', fields: ['greekSince', 'greekWhere'],
+        id: 'q12-greek', title: 'Где и сколько учите греческий?', claims: true, fields: ['greekSince', 'greekWhere'],
         questions: Q(
           t('Πού μάθατε ελληνικά;', 'Where did you learn Greek?', 'Где вы учили греческий?'),
           t('Πόσον καιρό μαθαίνετε ελληνικά;', 'How long have you been learning Greek?', 'Сколько вы учите греческий?'),
@@ -801,7 +815,7 @@ export const TOPICS: Topic[] = [
           const ws = c.picks(GREEK_WHERE, 'greekWhere')
           return [
             t(`Μαθαίνω ελληνικά από το ${y.gr}.`, `I have been learning Greek since ${y.en}.`, `Я учу греческий с ${y.ru} года.`),
-            ...ws.map((w) => c.gt(w.t)),
+            ...(ws.length ? ws.map((w) => c.gt(w.t)) : gap('Как учите греческий')),
             t('Καταλαβαίνω περισσότερα απ\' όσα μπορώ να πω.', 'I understand more than I can say.', 'Я понимаю больше, чем могу сказать.'),
           ]
         },
@@ -812,7 +826,7 @@ export const TOPICS: Topic[] = [
     id: 't13', num: 13, title: 'Свободное время', emoji: '🌴',
     items: [
       {
-        id: 'q13-free', title: 'Что делаете в свободное время?', fields: ['hobbies'],
+        id: 'q13-free', title: 'Что делаете в свободное время?', claims: true, fields: ['hobbies'],
         questions: Q(
           t('Με τι ασχολείστε στον ελεύθερο χρόνο;', 'What do you do in your free time?', 'Чем вы занимаетесь в свободное время?'),
           t('Τι κάνετε στον ελεύθερό σας χρόνο;', 'What do you do in your free time?', 'Что вы делаете в свободное время?'),
@@ -844,7 +858,7 @@ export const TOPICS: Topic[] = [
           t('Τι σας αρέσει στην Κύπρο;', 'What do you like about Cyprus?', 'Что вам нравится на Кипре?'),
         ),
         answer: (c) => [
-          ...c.picks(LIKE_CY, 'likeCy').map((x) => c.gt(x.t)),
+          ...(c.has('likeCy') ? c.picks(LIKE_CY, 'likeCy').map((x) => c.gt(x.t)) : gap('За что любите Кипр')),
           t('Νιώθω ότι η Κύπρος είναι το σπίτι μου.', 'I feel that Cyprus is my home.', 'Я чувствую, что Кипр — мой дом.'),
         ],
       },
@@ -923,7 +937,7 @@ export const TOPICS: Topic[] = [
           t('Έχετε το δικό σας σπίτι;', 'Do you have your own home?', 'У вас есть своё жильё?'),
           t('Έχετε ακίνητη περιουσία στην Κύπρο;', 'Do you own property in Cyprus?', 'У вас есть недвижимость на Кипре?'),
         ),
-        answer: (c) => owns(c)
+        answer: (c) => !c.p.tenure ? gap('Снимаете или своё') : owns(c)
           ? [t('Έχω το δικό μου σπίτι.', 'I have my own home.', 'У меня своё жильё.')]
           : [t('Νοικιάζω. Το σπίτι δεν είναι δικό μου.', 'I rent. The home is not mine.', 'Я снимаю. Жильё не моё.')],
       },
@@ -934,6 +948,7 @@ export const TOPICS: Topic[] = [
           t('Πότε αγοράσατε το σπίτι;', 'When did you buy the house?', 'Когда вы купили дом?'),
         ),
         answer: (c) => {
+          if (!c.p.tenure) return gap('Снимаете или своё')
           if (!owns(c)) return [t('Δεν έχω αγοράσει σπίτι. Νοικιάζω.', 'I haven\'t bought a home. I rent.', 'Я не покупал(а) жильё. Я снимаю.')]
           const m = c.month('buyDate', 'Когда купили')
           return [we(c,
@@ -962,6 +977,7 @@ export const TOPICS: Topic[] = [
           t('Πήρατε το δάνειο;', 'Did you take the loan?', 'Вы брали кредит?'),
         ),
         answer: (c) => {
+          if (c.p.loan === undefined) return gap('Брали ли ипотеку')
           if (!c.p.loan) return [t('Όχι, δεν πήραμε δάνειο.', 'No, we didn\'t take a loan.', 'Нет, кредит мы не брали.')]
           const b = c.text('bank', 'Банк')
           return [t(`Ναι, πήραμε στεγαστικό δάνειο από την ${b.gr}.`, `Yes, we took a mortgage from ${b.en}.`, `Да, мы взяли ипотеку в ${b.ru}.`)]
@@ -988,6 +1004,7 @@ export const TOPICS: Topic[] = [
         ),
         answer: (c) => {
           const co = c.country('country', 'Страна')
+          if (!c.p.oldHome) return gap('Жильё на родине')
           switch (c.p.oldHome) {
             case 'sold': {
               const y = c.year('oldHomeSoldYear', 'Год продажи')
@@ -1001,7 +1018,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q15-abroad', title: 'Есть недвижимость вне Кипра?', fields: ['oldHome', 'oldHomeSoldYear', 'country'],
+        id: 'q15-abroad', title: 'Есть недвижимость вне Кипра?', claims: true, fields: ['oldHome', 'oldHomeSoldYear', 'country'],
         questions: Q(
           t('Έχετε ακίνητη περιουσία εκτός Κύπρου;', 'Do you own property outside Cyprus?', 'У вас есть недвижимость за пределами Кипра?'),
           t('Έχετε ακίνητα στο εξωτερικό;', 'Do you have property abroad?', 'У вас есть недвижимость за границей?'),
@@ -1009,6 +1026,7 @@ export const TOPICS: Topic[] = [
         ),
         answer: (c) => {
           const co = c.country('country', 'Страна')
+          if (!c.p.oldHome) return gap('Жильё на родине')
           switch (c.p.oldHome) {
             case 'kept':
               return [t(`Ναι, έχω ένα διαμέρισμα ${co.in.gr}.`, `Yes, I have an apartment ${co.in.en}.`, `Да, у меня есть квартира ${co.in.ru}.`)]
@@ -1030,6 +1048,8 @@ export const TOPICS: Topic[] = [
           t('Πόσο πληρώνετε το ενοίκιο ή το δάνειο κάθε μήνα;', 'How much do you pay for rent or the loan every month?', 'Сколько вы платите за аренду или кредит каждый месяц?'),
         ),
         answer: (c) => {
+          if (!c.p.tenure) return gap('Снимаете или своё')
+          if (owns(c) && c.p.loan === undefined) return gap('Брали ли ипотеку')
           const m = c.money('monthly', 'Платёж в месяц')
           if (!owns(c)) return [t(`Πληρώνω ${m.gr} ενοίκιο τον μήνα.`, `I pay ${m.en} rent per month.`, `Я плачу ${m.ru} аренды в месяц.`)]
           if (c.p.loan) return [t(`Πληρώνω ${m.gr} για το δάνειο κάθε μήνα.`, `I pay ${m.en} for the loan every month.`, `Я плачу ${m.ru} по кредиту каждый месяц.`)]
@@ -1063,7 +1083,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q16-trad', title: 'Едите традиционную кипрскую еду?', fields: ['foods'],
+        id: 'q16-trad', title: 'Едите традиционную кипрскую еду?', claims: true, fields: ['foods'],
         questions: Q(t('Τρώτε παραδοσιακό κυπριακό φαγητό;', 'Do you eat traditional Cypriot food?', 'Вы едите традиционную кипрскую еду?')),
         answer: (c) => {
           const fs = c.picks(FOODS, 'foods').slice(0, 3)
@@ -1101,7 +1121,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'q17-celebrate', title: 'Как вы празднуете праздники?',
+        id: 'q17-celebrate', title: 'Как вы празднуете праздники?', claims: true,
         questions: Q(t('Πώς γιορτάζετε θρησκευτικές και εθνικές γιορτές;', 'How do you celebrate religious and national holidays?', 'Как вы празднуете религиозные и национальные праздники?')),
         answer: () => [
           t('Τις θρησκευτικές γιορτές, όπως τα Χριστούγεννα και το Πάσχα, τις γιορτάζουμε με την οικογένεια και τους φίλους μας.', 'We celebrate religious holidays, like Christmas and Easter, with our family and friends.', 'Религиозные праздники, например Рождество и Пасху, мы отмечаем с семьёй и друзьями.'),
@@ -1173,7 +1193,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q19-about', title: 'Что вы знаете об этих людях?', fields: ['ref1Job', 'ref1Since', 'ref1Met', 'ref2Job', 'ref2Since', 'ref2Met', 'ref3Job', 'ref3Since', 'ref3Met'],
+        id: 'q19-about', title: 'Что вы знаете об этих людях?', claims: true, fields: ['ref1Job', 'ref1Since', 'ref1Met', 'ref2Job', 'ref2Since', 'ref2Met', 'ref3Job', 'ref3Since', 'ref3Met'],
         questions: Q(t('Τι ξέρετε για αυτούς τους ανθρώπους;', 'What do you know about these people?', 'Что вы знаете об этих людях?')),
         answer: (c) => REFEREES.flatMap((r, i) => {
           const f = c.p[`${r}Gender`] === 'f'
@@ -1248,7 +1268,7 @@ export const TOPICS: Topic[] = [
     id: 't21', num: 21, title: 'Хобби', emoji: '🎨',
     items: [
       {
-        id: 'q21-hobby', title: 'Какое у вас хобби?', fields: ['hobbies'],
+        id: 'q21-hobby', title: 'Какое у вас хобби?', claims: true, fields: ['hobbies'],
         questions: Q(
           t('Τι χόμπι έχετε;', 'What hobbies do you have?', 'Какое у вас хобби?'),
           t('Χόμπι. Με τι ασχολείστε ως χόμπι;', 'Hobbies. What do you do as a hobby?', 'Хобби. Чем вы занимаетесь как хобби?'),
@@ -1299,7 +1319,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'q22-celebrate', title: 'Как отпразднуете получение паспорта?',
+        id: 'q22-celebrate', title: 'Как отпразднуете получение паспорта?', claims: true,
         questions: Q(t('Πώς θα γιορτάσετε όταν πάρετε το κυπριακό διαβατήριο;', 'How will you celebrate when you get the Cypriot passport?', 'Как вы отпразднуете получение кипрского паспорта?')),
         answer: (c) => [
           we(c,
@@ -1328,7 +1348,7 @@ export const TOPICS: Topic[] = [
         questions: (c) => [t(`Σε τι θα είστε ${c.g('ωφέλιμος', 'ωφέλιμη')} για την Κύπρο;`, 'How will you be useful to Cyprus?', `Чем вы будете ${c.g('полезен', 'полезна')} Кипру?`)],
         answer: (c) => [
           t(`Νομίζω ότι μπορώ να είμαι ${c.g('ωφέλιμος', 'ωφέλιμη')} για την Κύπρο.`, 'I think I can be useful to Cyprus.', `Думаю, я могу быть ${c.g('полезен', 'полезна')} Кипру.`),
-          ...c.picks(BENEFITS, 'benefits').map((b) => c.gt(b.t)),
+          ...(c.has('benefits') ? c.picks(BENEFITS, 'benefits').map((b) => c.gt(b.t)) : gap('Чем полезны Кипру')),
         ],
       },
     ],
@@ -1337,7 +1357,7 @@ export const TOPICS: Topic[] = [
     id: 't24', num: 24, title: 'Друзья-киприоты', emoji: '🫂',
     items: [
       {
-        id: 'q24-friends', title: 'У вас есть друзья-киприоты?', fields: ['cyFriends'],
+        id: 'q24-friends', title: 'У вас есть друзья-киприоты?', claims: true, fields: ['cyFriends'],
         questions: Q(t('Έχετε φίλους Κύπριους;', 'Do you have Cypriot friends?', 'У вас есть друзья-киприоты?')),
         answer: (c) => {
           const n = c.text('cyFriends', 'Имена друзей')
@@ -1376,7 +1396,7 @@ export const TOPICS: Topic[] = [
     id: 't25', num: 25, title: 'Распорядок дня', emoji: '⏰',
     items: [
       {
-        id: 'q25-daily', title: 'Что вы делаете каждый день?', fields: ['wakeTime', 'workStart', 'workEnd', 'sleepTime', 'workMode', 'hobbies'],
+        id: 'q25-daily', title: 'Что вы делаете каждый день?', claims: true, fields: ['wakeTime', 'workStart', 'workEnd', 'sleepTime', 'workStatus', 'workMode', 'hobbies'],
         questions: Q(
           t('Τι κάνετε κάθε μέρα;', 'What do you do every day?', 'Что вы делаете каждый день?'),
           t('Πείτε μου για την καθημερινή σας ρουτίνα.', 'Tell me about your daily routine.', 'Расскажите о своём распорядке дня.'),
@@ -1392,7 +1412,9 @@ export const TOPICS: Topic[] = [
           ]
           const schoolKids = kids(c).some((k) => ['nursery', 'kinder', 'primary', 'gymnasio', 'lyceum'].includes(k.school ?? ''))
           if (schoolKids) out.push(t('Μετά πηγαίνω τα παιδιά στο σχολείο.', 'Then I take the children to school.', 'Потом отвожу детей в школу.'))
-          if (isWorking(c)) {
+          if (!c.p.workStatus) out.push(...gap('Работаете ли вы'))
+          else if (isWorking(c) && c.p.workStatus !== 'remote' && !c.p.workMode) out.push(...gap('Формат работы'))
+          else if (isWorking(c)) {
             const home = c.p.workStatus === 'remote' || c.p.workMode === 'remote'
             out.push(t(
               `${cap(ws.gr)} αρχίζω δουλειά ${home ? 'από το σπίτι' : 'στο γραφείο'}.`,
@@ -1422,7 +1444,7 @@ export const TOPICS: Topic[] = [
     id: 't26', num: 26, title: 'Полиция', emoji: '👮',
     items: [
       {
-        id: 'q26-police', title: 'Были проблемы с полицией?',
+        id: 'q26-police', title: 'Были проблемы с полицией?', claims: true, fields: ['country'],
         questions: Q(
           t('Είχατε ποτέ συγκρούσεις ή προβλήματα με την αστυνομία;', 'Have you ever had conflicts or problems with the police?', 'У вас когда-нибудь были конфликты или проблемы с полицией?'),
           t('Είχατε ποτέ προβλήματα με την αστυνομία;', 'Have you ever had problems with the police?', 'У вас были проблемы с полицией?'),
@@ -1442,7 +1464,7 @@ export const TOPICS: Topic[] = [
     id: 't27', num: 27, title: 'Останетесь на Кипре?', emoji: '🏝️',
     items: [
       {
-        id: 'q27-stay', title: 'Останетесь на Кипре после паспорта?',
+        id: 'q27-stay', title: 'Останетесь на Кипре после паспорта?', claims: true,
         questions: Q(
           t('Θα μείνετε στην Κύπρο όταν πάρετε το κυπριακό διαβατήριο;', 'Will you stay in Cyprus when you get the Cypriot passport?', 'Вы останетесь на Кипре, когда получите паспорт?'),
           t('Έχετε πρόθεση να μείνετε στην Κύπρο;', 'Do you intend to stay in Cyprus?', 'Вы намерены остаться на Кипре?'),
@@ -1519,7 +1541,7 @@ export const TOPICS: Topic[] = [
         answer: () => [t('Ο Όλυμπος, στο Τρόοδος. Έχει ύψος 1.952 μέτρα.', 'Mount Olympus, in Troodos. It is 1,952 metres high.', 'Олимп в Троодосе. Его высота — 1952 метра.')],
       },
       {
-        id: 'x-places', title: 'Где на Кипре вы были?',
+        id: 'x-places', title: 'Где на Кипре вы были?', claims: true,
         questions: Q(t('Ποια μέρη της Κύπρου έχετε επισκεφτεί;', 'Which places in Cyprus have you visited?', 'Какие места Кипра вы посетили?')),
         answer: () => [
           t('Έχω επισκεφτεί την Πάφο, τη Λάρνακα, την Αγία Νάπα και το Τρόοδος.', 'I have visited Paphos, Larnaca, Ayia Napa and Troodos.', 'Я был(а) в Пафосе, Ларнаке, Айя-Напе и Троодосе.'),
@@ -1527,7 +1549,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-weekend', title: 'Что вы делали в прошлые выходные?',
+        id: 'x-weekend', title: 'Что вы делали в прошлые выходные?', claims: true,
         questions: Q(t('Τι κάνατε το περασμένο Σαββατοκύριακο;', 'What did you do last weekend?', 'Что вы делали в прошлые выходные?')),
         answer: (c) => [
           we(c,
@@ -1538,7 +1560,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-future', title: 'Какие у вас планы на будущее?',
+        id: 'x-future', title: 'Какие у вас планы на будущее?', claims: true,
         questions: Q(t('Τι σχέδια έχετε για το μέλλον;', 'What plans do you have for the future?', 'Какие у вас планы на будущее?')),
         answer: (c) => [
           t('Θέλω να συνεχίσω να δουλεύω εδώ και να μάθω καλύτερα ελληνικά.', 'I want to keep working here and learn Greek better.', 'Хочу продолжать работать здесь и лучше выучить греческий.'),
@@ -1580,7 +1602,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-travel-often', title: 'Как часто вы выезжаете с Кипра?', fields: ['tripsPerYear'],
+        id: 'x-travel-often', title: 'Как часто вы выезжаете с Кипра?', claims: true, fields: ['tripsPerYear'],
         questions: Q(
           t('Πόσο συχνά ταξιδεύετε εκτός Κύπρου;', 'How often do you travel outside Cyprus?', 'Как часто вы выезжаете с Кипра?'),
           t('Ταξιδεύετε συχνά στο εξωτερικό;', 'Do you often travel abroad?', 'Вы часто ездите за границу?'),
@@ -1630,7 +1652,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-visit-home', title: 'Ездите ли вы на родину?', fields: ['visitHome', 'country'],
+        id: 'x-visit-home', title: 'Ездите ли вы на родину?', claims: true, fields: ['visitHome', 'country'],
         questions: (c) => {
           const co = c.country('country', 'Страна')
           return [
@@ -1644,7 +1666,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-holidays', title: 'Где вы проводите отпуск?',
+        id: 'x-holidays', title: 'Где вы проводите отпуск?', claims: true,
         questions: Q(
           t('Πού κάνετε διακοπές;', 'Where do you go on holiday?', 'Где вы проводите отпуск?'),
           t('Πού πήγατε διακοπές φέτος;', 'Where did you go on holiday this year?', 'Куда вы ездили в отпуск в этом году?'),
@@ -1658,34 +1680,35 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-gesy', title: 'Есть ли медицинская страховка?', fields: ['gesy'],
+        id: 'x-gesy', title: 'Есть ли медицинская страховка?', claims: (c) => c.p.gesy === false, fields: ['gesy'],
         questions: Q(
           t('Έχετε ασφάλεια υγείας;', 'Do you have health insurance?', 'У вас есть медицинская страховка?'),
           t('Είστε στο ΓεΣΥ; Έχετε προσωπικό γιατρό;', 'Are you in GeSY? Do you have a personal doctor?', 'Вы в ГеСИ? У вас есть личный врач?'),
         ),
-        answer: (c) => c.p.gesy === false
+        answer: (c) => c.p.gesy === undefined ? gap('Вы в ГеСИ?') : c.p.gesy === false
           ? [t('Έχω ιδιωτική ασφάλεια υγείας.', 'I have private health insurance.', 'У меня частная медицинская страховка.')]
           : [t('Ναι, είμαι στο ΓεΣΥ και έχω προσωπικό γιατρό.', 'Yes, I am in GeSY and I have a personal doctor.', 'Да, я в системе ГеСИ, и у меня есть личный врач.')],
       },
       {
-        id: 'x-taxes', title: 'Платите ли вы налоги на Кипре?',
+        id: 'x-taxes', title: 'Платите ли вы налоги на Кипре?', claims: true, fields: ['workStatus'],
         questions: Q(t('Πληρώνετε φόρους στην Κύπρο;', 'Do you pay taxes in Cyprus?', 'Вы платите налоги на Кипре?')),
-        answer: (c) => [
+        answer: (c) => !c.p.workStatus ? gap('Работаете ли вы') : [
           t('Ναι, είμαι φορολογικός κάτοικος Κύπρου και κάνω φορολογική δήλωση κάθε χρόνο.', 'Yes, I am a tax resident of Cyprus and I file a tax return every year.', 'Да, я налоговый резидент Кипра и каждый год подаю декларацию.'),
           ...(isWorking(c) ? [t('Πληρώνω φόρο εισοδήματος και κοινωνικές ασφαλίσεις.', 'I pay income tax and social insurance.', 'Плачу подоходный налог и соцстрахование.')] : []),
         ],
       },
       {
-        id: 'x-car', title: 'У вас есть машина и права?', fields: ['hasCar', 'cyLicense'],
+        id: 'x-car', title: 'У вас есть машина и права?', claims: (c) => c.p.hasCar === false, fields: ['hasCar', 'cyLicense'],
         questions: Q(
           t('Έχετε αυτοκίνητο;', 'Do you have a car?', 'У вас есть машина?'),
           t('Έχετε κυπριακό δίπλωμα οδήγησης;', 'Do you have a Cypriot driving licence?', 'У вас есть кипрские водительские права?'),
         ),
         answer: (c) => {
+          if (c.p.hasCar === undefined) return gap('Есть ли машина')
           if (c.p.hasCar === false) return [t('Όχι, δεν έχω αυτοκίνητο. Χρησιμοποιώ λεωφορείο ή ταξί.', 'No, I don\'t have a car. I use the bus or a taxi.', 'Нет, машины у меня нет. Езжу на автобусе или такси.')]
           return [
             t('Ναι, έχω αυτοκίνητο.', 'Yes, I have a car.', 'Да, у меня есть машина.'),
-            c.p.cyLicense === false
+            c.p.cyLicense === undefined ? triAll(hole('Кипрские права')) : c.p.cyLicense === false
               ? t('Οδηγώ με δίπλωμα από τη χώρα μου.', 'I drive with a licence from my country.', 'Езжу по правам своей страны.')
               : t('Έχω κυπριακό δίπλωμα οδήγησης.', 'I have a Cypriot driving licence.', 'У меня кипрские водительские права.'),
           ]
@@ -1701,7 +1724,7 @@ export const TOPICS: Topic[] = [
         questions: Q(t('Τι δεν σας αρέσει στην Κύπρο;', 'What don\'t you like about Cyprus?', 'Что вам не нравится на Кипре?')),
         answer: (c) => [
           t('Δεν υπάρχουν πολλά πράγματα που δεν μου αρέσουν.', 'There aren\'t many things I don\'t like.', 'Вещей, которые мне не нравятся, немного.'),
-          ...c.picks(DISLIKES, 'dislikes').slice(0, 2).map((d) => c.gt(d.t)),
+          ...(c.has('dislikes') ? c.picks(DISLIKES, 'dislikes').slice(0, 2).map((d) => c.gt(d.t)) : gap('Что не нравится')),
           t('Αλλά αυτά είναι μικρά πράγματα. Η Κύπρος μου αρέσει πολύ!', 'But these are small things. I like Cyprus very much!', 'Но это мелочи. Кипр мне очень нравится!'),
         ],
       },
@@ -1709,7 +1732,7 @@ export const TOPICS: Topic[] = [
         id: 'x-miss', title: 'По чему вы скучаете?', fields: ['miss'],
         questions: Q(t('Τι σας λείπει από τη χώρα σας;', 'What do you miss from your country?', 'По чему вы скучаете с родины?')),
         answer: (c) => [
-          ...c.picks(MISS, 'miss').map((m) => c.gt(m.t)),
+          ...(c.has('miss') ? c.picks(MISS, 'miss').map((m) => c.gt(m.t)) : gap('По чему скучаете')),
           t('Αλλά τώρα το σπίτι μου είναι εδώ.', 'But now my home is here.', 'Но теперь мой дом здесь.'),
         ],
       },
@@ -1740,7 +1763,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-why-not-back', title: 'Почему не возвращаетесь на родину?',
+        id: 'x-why-not-back', title: 'Почему не возвращаетесь на родину?', claims: true,
         questions: Q(
           t('Γιατί δεν γυρίζετε πίσω στη χώρα σας;', 'Why don\'t you go back to your country?', 'Почему вы не возвращаетесь на родину?'),
           t('Γιατί θέλετε να ζήσετε στην Κύπρο και όχι στη χώρα σας;', 'Why do you want to live in Cyprus and not in your country?', 'Почему вы хотите жить на Кипре, а не на родине?'),
@@ -1755,7 +1778,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-integration', title: 'Как вы интегрируетесь в общество?',
+        id: 'x-integration', title: 'Как вы интегрируетесь в общество?', claims: true,
         questions: Q(
           t('Τι κάνετε για να ενταχθείτε στην κυπριακή κοινωνία;', 'What do you do to integrate into Cypriot society?', 'Что вы делаете, чтобы интегрироваться в кипрское общество?'),
           t('Πώς νιώθετε στην Κύπρο; Νιώθετε ότι ανήκετε εδώ;', 'How do you feel in Cyprus? Do you feel you belong here?', 'Как вы себя чувствуете на Кипре? Чувствуете, что вы здесь свой?'),
@@ -1768,7 +1791,7 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-news', title: 'Следите за новостями Кипра?',
+        id: 'x-news', title: 'Следите за новостями Кипра?', claims: true,
         questions: Q(
           t('Διαβάζετε ειδήσεις για την Κύπρο;', 'Do you read news about Cyprus?', 'Вы читаете новости о Кипре?'),
           t('Σας ενδιαφέρει η πολιτική; Θα ψηφίζετε;', 'Are you interested in politics? Will you vote?', 'Вам интересна политика? Будете голосовать?'),
@@ -1784,13 +1807,14 @@ export const TOPICS: Topic[] = [
     id: 't31', num: 31, title: 'Быт и что нравится делать', emoji: '🏡',
     items: [
       {
-        id: 'x-nearby', title: 'Что есть рядом с вашим домом?', fields: ['nearby'],
+        id: 'x-nearby', title: 'Что есть рядом с вашим домом?', claims: true, fields: ['nearby'],
         questions: Q(
           t('Τι υπάρχει κοντά στο σπίτι σας;', 'What is there near your home?', 'Что есть рядом с вашим домом?'),
           t('Πώς είναι η γειτονιά σας;', 'What is your neighbourhood like?', 'Какой у вас район?'),
         ),
         answer: (c) => {
           const xs = c.picks(NEARBY, 'nearby')
+          if (!xs.length) return gap('Что рядом с домом')
           const sea = xs.some((x) => x.value === 'sea')
           const rest = xs.filter((x) => x.value !== 'sea').map((x) => x.t)
           const out: Tri[] = []
@@ -1804,7 +1828,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-neighbours', title: 'Вы знаете своих соседей?',
+        id: 'x-neighbours', title: 'Вы знаете своих соседей?', claims: true,
         questions: Q(t('Ξέρετε τους γείτονές σας;', 'Do you know your neighbours?', 'Вы знаете своих соседей?')),
         answer: () => [
           t('Ναι, έχουμε πολύ καλές σχέσεις με τους γείτονες.', 'Yes, we have very good relations with the neighbours.', 'Да, у нас очень хорошие отношения с соседями.'),
@@ -1847,7 +1871,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-weekend-like', title: 'Что вы любите делать в выходные?', fields: ['hobbies', 'favPlace'],
+        id: 'x-weekend-like', title: 'Что вы любите делать в выходные?', claims: true, fields: ['hobbies', 'favPlace'],
         questions: Q(
           t('Τι σας αρέσει να κάνετε τα Σαββατοκύριακα;', 'What do you like to do at weekends?', 'Что вы любите делать по выходным?'),
           t('Τι σας αρέσει να κάνετε;', 'What do you like doing?', 'Что вам нравится делать?'),
@@ -1868,7 +1892,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-cook', title: 'Вы готовите? Что?', fields: ['foods'],
+        id: 'x-cook', title: 'Вы готовите? Что?', claims: true, fields: ['foods'],
         questions: Q(
           t('Μαγειρεύετε;', 'Do you cook?', 'Вы готовите?'),
           t('Τι σας αρέσει να μαγειρεύετε;', 'What do you like to cook?', 'Что вы любите готовить?'),
@@ -1884,7 +1908,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-shopping', title: 'Где вы делаете покупки?',
+        id: 'x-shopping', title: 'Где вы делаете покупки?', claims: true,
         questions: Q(t('Πού ψωνίζετε;', 'Where do you do your shopping?', 'Где вы делаете покупки?')),
         answer: () => [
           t('Συνήθως ψωνίζω στο σούπερ μάρκετ κοντά στο σπίτι.', 'I usually shop at the supermarket near my home.', 'Обычно покупаю продукты в супермаркете рядом с домом.'),
@@ -1895,6 +1919,7 @@ export const TOPICS: Topic[] = [
         id: 'x-pet', title: 'У вас есть домашнее животное?', fields: ['pet', 'petName'],
         questions: Q(t('Έχετε κατοικίδιο;', 'Do you have a pet?', 'У вас есть домашнее животное?')),
         answer: (c) => {
+          if (!c.p.pet) return gap('Есть ли животное')
           const name = typeof c.p.petName === 'string' ? c.p.petName.trim() : ''
           if (c.p.pet === 'dog') return [
             t('Ναι, έχω έναν σκύλο.', 'Yes, I have a dog.', 'Да, у меня есть собака.'),
@@ -1909,7 +1934,7 @@ export const TOPICS: Topic[] = [
         },
       },
       {
-        id: 'x-weekend-plan', title: 'Что будете делать в выходные?',
+        id: 'x-weekend-plan', title: 'Что будете делать в выходные?', claims: true,
         questions: Q(t('Τι θα κάνετε αυτό το Σαββατοκύριακο;', 'What will you do this weekend?', 'Что вы будете делать в эти выходные?')),
         answer: (c) => [
           we(c,
@@ -1920,9 +1945,9 @@ export const TOPICS: Topic[] = [
         ],
       },
       {
-        id: 'x-yesterday', title: 'Что вы делали вчера?',
+        id: 'x-yesterday', title: 'Что вы делали вчера?', claims: true, fields: ['workStatus'],
         questions: Q(t('Τι κάνατε χθες;', 'What did you do yesterday?', 'Что вы делали вчера?')),
-        answer: (c) => [
+        answer: (c) => !c.p.workStatus ? gap('Работаете ли вы') : [
           isWorking(c)
             ? t('Χθες δούλεψα όλη μέρα.', 'Yesterday I worked all day.', 'Вчера я работал(а) весь день.')
             : t('Χθες το πρωί έκανα δουλειές στο σπίτι και ψώνισα.', 'Yesterday morning I did housework and went shopping.', 'Вчера утром занимался(-лась) домом и ходил(а) в магазин.'),

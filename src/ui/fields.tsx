@@ -76,7 +76,7 @@ function Editor({ f, value, set }: { f: FieldDef; value: unknown; set: (v: unkno
     case 'country':
       return <PlaceEditor value={value as PlaceValue} set={set} places={f.places ?? CITIES} kind={f.type} />
     case 'children':
-      return <ChildrenEditor value={(value as Child[]) ?? []} set={set} />
+      return <ChildrenEditor value={(value as Child[]) ?? []} known={Array.isArray(value)} set={set} />
     case 'jobs':
       return <JobsEditor value={(value as CyJob[]) ?? []} set={set} />
   }
@@ -170,12 +170,13 @@ function PlaceEditor({ value, set, places, kind }: { value?: PlaceValue; set: (v
   )
 }
 
-function ChildrenEditor({ value, set }: { value: Child[]; set: (v: Child[]) => void }) {
+function ChildrenEditor({ value, known, set }: { value: Child[]; known: boolean; set: (v: Child[]) => void }) {
   const upd = (i: number, patch: Partial<Child>) => set(value.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   return (
     <div className="space-y-3">
       <div className="text-[14px] font-semibold">Дети</div>
-      {value.length === 0 && <div className="text-[14px] text-muted">Детей нет — ответ будет «Όχι, δεν έχω παιδιά».</div>}
+      {!known && <Chip onClick={() => set([])}>Детей нет</Chip>}
+      {known && value.length === 0 && <div className="text-[14px] text-muted">Детей нет — ответ будет «Όχι, δεν έχω παιδιά».</div>}
       {value.map((c, i) => (
         <div key={c.id} className="space-y-2.5 rounded-2xl bg-bg p-3">
           <div className="flex items-center justify-between">
@@ -213,9 +214,5 @@ function ChildrenEditor({ value, set }: { value: Child[]; set: (v: Child[]) => v
   )
 }
 
-/** Сколько «дырок» во всех ответах — для индикаторов. */
-export function countHoles(lines: { gr: string }[]) {
-  return lines.reduce((n, l) => n + (l.gr.match(/⟨[^⟩]+⟩/g)?.length ?? 0), 0)
-}
-
+export { countHoles } from '../lib/grammar'
 export type { Profile }

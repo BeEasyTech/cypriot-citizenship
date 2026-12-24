@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
-import { Settings as Gear, Play, Mic, Ear, LifeBuoy, ClipboardList, Flame, ChevronRight } from 'lucide-react'
+import { Settings as Gear, Play, Mic, Ear, LifeBuoy, ClipboardList, Flame, ChevronRight, ShieldQuestionMark } from 'lucide-react'
 import { useStore, todayKey } from '../store'
 import { useNav } from '../router'
-import { allCards, buildQueue, daysLeft, isActive, streak, topicMastery, useCtx, useDecks, useTopics, answerOf } from '../content'
+import { allCards, buildQueue, daysLeft, isActive, streak, toCheck, topicMastery, useCtx, useDecks, useLearnedAt, useTopics, answerOf } from '../content'
 import { mastery } from '../lib/srs'
 import { ruPlural } from '../lib/grammar'
 import { FIELDS, OPTIONAL_FIELDS, isFieldFilled, isFieldVisible } from '../data/profile'
@@ -17,7 +17,7 @@ export default function Home() {
   const decks = useDecks()
 
   const pools = useMemo(() => allCards(topics, decks, ctx, s), [topics, decks, ctx, s])
-  const { due, fresh } = useMemo(() => buildQueue(pools, s), [pools, s])
+  const { due, fresh, held, seconds } = useMemo(() => buildQueue(pools, s), [pools, s])
   const left = daysLeft(s)
   const today = s.days[todayKey()]
   const st = streak(s.days)
@@ -33,8 +33,9 @@ export default function Home() {
     return n
   }, [topics, ctx, s.overrides])
 
+  const unchecked = useMemo(() => toCheck(topics, ctx, s).length, [topics, ctx, s])
   const name = s.profile.name?.gr?.trim()
-  const minutes = Math.max(1, Math.round((due * 12 + fresh * 30) / 60))
+  const minutes = Math.max(1, Math.round(seconds / 60))
 
   return (
     <Screen
@@ -63,12 +64,21 @@ export default function Home() {
           <span className="flex items-center gap-1.5"><Flame size={17} className={st ? 'text-copper' : ''} /> {st} {ruPlural(st, 'день', 'дня', 'дней')} подряд</span>
           <span>Сегодня: {today?.reviews ?? 0} карт. · {Math.round((today?.seconds ?? 0) / 60)} мин</span>
         </div>
+        {held > 0 && <div className="px-5 pb-3 text-[13px] text-muted">Слов перенесено: {held}, чтобы уложиться в {s.settings.dailyMinutes} мин. Ответы и фразы-спасатели остаются.</div>}
       </div>
 
       {left === null && (
         <button onClick={() => push({ name: 'settings' })} className="card mt-3 flex w-full items-center gap-3 p-4 text-left active:opacity-80">
           <span className="text-2xl">📅</span>
           <span className="flex-1 text-[15px]">Укажите дату собеседования — интервалы подстроятся, чтобы всё повторилось вовремя</span>
+          <ChevronRight size={18} className="text-muted" />
+        </button>
+      )}
+
+      {unchecked > 0 && (
+        <button onClick={() => push({ name: 'review' })} className="card mt-3 flex w-full items-center gap-3 p-4 text-left active:opacity-80">
+          <ShieldQuestionMark size={24} className="shrink-0 text-warn" />
+          <span className="flex-1 text-[15px]">Проверьте {unchecked} {ruPlural(unchecked, 'ответ', 'ответа', 'ответов')}: в них есть факты, которых вы не указывали</span>
           <ChevronRight size={18} className="text-muted" />
         </button>
       )}
@@ -86,7 +96,7 @@ export default function Home() {
         <div className="card p-4">
           <div className="grid grid-cols-7 gap-2">
             {topics.map((t) => {
-              const m = topicMastery(t, ctx, s, mastery)
+              const m = topicMastery(t, ctx, s)
               return (
                 <button key={t.id} onClick={() => push({ name: 'topic', id: t.id })}
                   className={cx('relative flex aspect-square items-center justify-center overflow-hidden rounded-xl text-[14px] font-bold active:scale-95 transition',
@@ -157,8 +167,9 @@ function Mode({ icon, title, desc, onClick, tone }: { icon: React.ReactNode; tit
 
 function ProgressRow({ label, cards }: { label: string; cards: string[] }) {
   const all = useStore((s) => s.cards)
-  const m = cards.length ? cards.reduce((a, id) => a + mastery(all[id]), 0) / cards.length : 0
-  const learned = cards.filter((id) => (all[id]?.ivl ?? 0) >= 21).length
+  const learnAt = useLearnedAt()
+  const m = cards.length ? cards.reduce((a, id) => a + mastery(all[id], learnAt), 0) / cards.length : 0
+  const learned = cards.filter((id) => (all[id]?.ivl ?? 0) >= learnAt).length
   const started = cards.filter((id) => (all[id]?.reps ?? 0) > 0).length
   return (
     <div>

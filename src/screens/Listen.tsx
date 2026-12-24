@@ -22,21 +22,22 @@ const shuffle = <T,>(xs: T[]) => {
 
 export default function Listen({ initialMode = 'questions' }: { initialMode?: ListenMode }) {
   const ctx = useCtx()
-  const { all } = useItemIndex()
+  const { all, topicOf } = useItemIndex()
+  const disabled = useStore((s) => s.settings.disabledDecks)
   const decks = useDecks()
   const itemStats = useStore((s) => s.itemStats)
   const back = useNav((n) => n.back)
   const o = useTtsOpts()
   const [mode, setMode] = useState<ListenMode>(initialMode)
   const pools = useMemo<Record<ListenMode, Entry[]>>(() => ({
-    questions: all.filter((i) => isActive(i, ctx)).map((i) => ({
+    questions: all.filter((i) => isActive(i, ctx) && !disabled.includes(topicOf[i.id].id)).map((i) => ({
       id: i.id, label: i.title,
       say: () => { const qs = i.questions(ctx); return qs[Math.floor(Math.random() * qs.length)] },
     })),
     docs: (decks.find((d) => d.id === 'docs')?.items ?? []).map((v) => ({
       id: v.id, label: v.ru, say: () => ({ gr: vocabGr(v, ctx), en: v.en, ru: v.ru }),
     })),
-  }), [all, decks, ctx])
+  }), [all, topicOf, disabled, decks, ctx])
   const [round, setRound] = useState<Round | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [score, setScore] = useState({ ok: 0, total: 0 })

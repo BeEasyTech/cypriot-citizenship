@@ -3,9 +3,10 @@ import type { Tri, VocabDeck, VocabItem } from './types'
 import { TOPICS, type QItem, type Topic } from './data/topics'
 import { VOCAB_DECKS } from './data/vocab'
 import { makeCtx, type Ctx } from './lib/ctx'
-import { DAY, type CardState } from './lib/srs'
+import { COST, deadlineOf, effectiveDue, learnedAt, newMix, type Deadline } from './lib/plan'
+import { DAY, mastery, type CardState } from './lib/srs'
 import { useStore, todayKey, type CustomItem, type State } from './store'
-import { parseDate } from './lib/grammar'
+import { countHoles, parseDate } from './lib/grammar'
 
 /* ------------------------------------------------ контекст и темы */
 
@@ -56,6 +57,35 @@ export function answerOf(item: QItem, ctx: Ctx, overrides: State['overrides']): 
 
 export const isOverridden = (id: string, overrides: State['overrides']) => !!overrides[id]?.lines.length
 
+/* ------------------------------------------------ проверка ответов */
+
+/** Подпись текста: по ней видно, что подтверждённый ответ с тех пор изменился. */
+export function answerSig(lines: Tri[]): string {
+  const s = lines.map((l) => l.gr).join('\n')
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
+  return h.toString(36)
+}
+
+type CheckState = Pick<State, 'overrides' | 'confirmed' | 'profile'>
+
+/** В ответе есть факты о человеке, которых он сам не указывал, — их нужно подтвердить. */
+export function needsCheck(item: QItem, ctx: Ctx, s: CheckState): boolean {
+  if (isCustomId(item.id) || isOverridden(item.id, s.overrides)) return false
+  const old: string[] = s.profile.__old ?? []
+  const claims = typeof item.claims === 'function' ? item.claims(ctx) : !!item.claims
+  if (!claims && !item.fields?.some((k) => old.includes(k))) return false
+  return s.confirmed[item.id]?.sig !== answerSig(item.answer(ctx))
+}
+
+/** Ответ можно учить: пропусков нет, факты подтверждены. */
+export const isReady = (item: QItem, ctx: Ctx, s: CheckState) =>
+  countHoles(answerOf(item, ctx, s.overrides)) === 0 && !needsCheck(item, ctx, s)
+
+/** Ответы без пропусков, которые ждут подтверждения. */
+export const toCheck = (topics: Topic[], ctx: Ctx, s: CheckState): QItem[] =>
+  topics.flatMap((t) => t.items).filter((i) => isActive(i, ctx) && needsCheck(i, ctx, s) && countHoles(i.answer(ctx)) === 0)
+
 /* ------------------------------------------------ колоды слов */
 
 export const CUSTOM_DECK_ID = 'mine'
@@ -90,10 +120,20 @@ export interface Pools {
 export function allCards(topics: Topic[], decks: VocabDeck[], ctx: Ctx, s: State): Pools {
   const dis = new Set(s.settings.disabledDecks)
   const qa: CardRef[] = []
+  /** Порядок изучения. Ответы с пропусками и неподтверждённые — в конце. */
+  const order = new Map<CardRef, number>()
   for (const t of topics) {
     if (dis.has(t.id)) continue
-    for (const item of t.items) if (isActive(item, ctx)) qa.push({ id: qaCardId(item.id), kind: 'qa', item, topic: t })
+    t.items.forEach((item, i) => {
+      if (!isActive(item, ctx)) return
+      const card: CardRef = { id: qaCardId(item.id), kind: 'qa', item, topic: t }
+      qa.push(card)
+      // Сначала главный вопрос каждой темы, потом вторые и т. д.; дополнительные темы (28+) — позже официальных.
+      const extra = t.num >= 28 && item.id !== 'x-how' ? 3 : 0
+      order.set(card, i + extra + (isReady(item, ctx, s) ? 0 : 1000))
+    })
   }
+  qa.sort((a, b) => order.get(a)! - order.get(b)!)
   const rescue: CardRef[] = [], words: CardRef[] = []
   for (const d of decks) {
     if (dis.has(d.id)) continue
@@ -110,22 +150,22 @@ export function allCards(topics: Topic[], decks: VocabDeck[], ctx: Ctx, s: State
   return { qa, rescue, words }
 }
 
-/** Максимальный интервал: чтобы всё успело повториться до собеседования. */
-export function maxIvlFor(s: State): number {
-  const d = parseDate(s.settings.interviewDate)
-  if (!d) return 365
-  const days = Math.ceil((d.getTime() - Date.now()) / DAY)
-  if (days <= 0) return 365
-  return Math.max(2, Math.floor(days * 0.5))
-}
+export const deadline = (s: State) => deadlineOf(parseDate(s.settings.interviewDate))
+
+/** С какого интервала карточка считается выученной. */
+export const useLearnedAt = () => learnedAt(deadlineOf(parseDate(useStore((s) => s.settings.interviewDate))))
 
 export function daysLeft(s: State): number | null {
   const d = parseDate(s.settings.interviewDate)
   if (!d) return null
-  return Math.ceil((d.getTime() - new Date().setHours(0, 0, 0, 0)) / DAY)
+  return Math.round((d.getTime() - new Date().setHours(0, 0, 0, 0)) / DAY)
 }
 
-const isDue = (c: CardState | undefined, now: number) => !!c && c.reps > 0 && c.due <= now
+/** Ответы и фразы-спасатели обязательно повторяем перед собеседованием, слова — нет. */
+const isMust = (c: CardRef) => c.kind === 'qa' || c.deck.id === 'rescue'
+
+/** Когда карточка появится в занятии с учётом даты собеседования. */
+export const dueOf = (c: CardRef, st: CardState, d: Deadline | null) => effectiveDue(st, c.id, d, isMust(c))
 
 export interface SessionFilter {
   deckId?: string
@@ -134,52 +174,89 @@ export interface SessionFilter {
   qaOnly?: boolean
 }
 
-/** Собрать очередь карточек на занятие: сначала просроченные, потом новые (с лимитом в день). */
-export function buildQueue(pools: Pools, s: State, f: SessionFilter = {}): { queue: CardRef[]; due: number; fresh: number } {
+export interface Queue {
+  queue: CardRef[]
+  due: number
+  fresh: number
+  /** Сколько слов на повторение отложено, чтобы уложиться в время на день. */
+  held: number
+  /** Примерное время занятия, секунд. */
+  seconds: number
+}
+
+/**
+ * Собрать занятие: просроченные карточки и новые (с лимитом в день).
+ * Ответы и фразы-спасатели берём всегда, словами заполняем оставшееся время.
+ */
+export function buildQueue(pools: Pools, s: State, f: SessionFilter = {}): Queue {
   const now = Date.now()
+  const d = deadline(s)
   const match = (c: CardRef) => {
     if (f.qaOnly && c.kind !== 'qa') return false
     if (f.deckId) return c.kind !== 'qa' && c.deck.id === f.deckId
     if (f.topicId) return c.kind === 'qa' && c.topic.id === f.topicId
     return true
   }
-  const all = [...pools.qa, ...pools.rescue, ...pools.words].filter(match)
-  const due = all.filter((c) => isDue(s.cards[c.id], now)).sort((a, b) => s.cards[a.id].due - s.cards[b.id].due)
-
-  const focused = !!(f.deckId || f.topicId)
-  const doneToday = s.days[todayKey()]?.newCount ?? 0
-  const limit = focused ? 20 : Math.max(0, s.settings.newPerDay - doneToday)
   const isNew = (c: CardRef) => !s.cards[c.id] || s.cards[c.id].reps === 0
+  const dueAt = new Map<string, number>()
+  let due = [...pools.qa, ...pools.rescue, ...pools.words].filter((c) => {
+    if (!match(c) || isNew(c)) return false
+    const at = dueOf(c, s.cards[c.id], d)
+    dueAt.set(c.id, at)
+    return at <= now
+  }).sort((a, b) => dueAt.get(a.id)! - dueAt.get(b.id)!)
 
-  // Порядок новых: ответ на вопрос, фраза-спасатель, 2 слова — и по кругу.
   const nq = pools.qa.filter(match).filter(isNew)
   const nr = pools.rescue.filter(match).filter(isNew)
-  const nw = pools.words.filter(match).filter(isNew)
+  let nw = pools.words.filter(match).filter(isNew)
+  const cost = (c: CardRef, fresh: boolean) => (c.kind === 'qa' ? (fresh ? COST.qaNew : COST.qa) : fresh ? COST.wordNew : COST.word)
+  const sum = (xs: CardRef[], fresh: boolean) => xs.reduce((a, c) => a + cost(c, fresh), 0)
+
   const fresh: CardRef[] = []
-  const pattern: CardRef[][] = [nq, nr, nw, nw]
-  let i = 0
-  while (fresh.length < limit && (nq.length || nr.length || nw.length)) {
-    const src = pattern[i++ % pattern.length]
-    const c = src.shift()
-    if (c) fresh.push(c)
+  let held = 0
+  if (f.deckId || f.topicId) {
+    fresh.push(...[...nq, ...nr, ...nw].slice(0, 20))
+  } else {
+    const today = s.days[todayKey()]
+    const mix = newMix(s.settings.newPerDay - (today?.newCount ?? 0), { qa: nq.length, rescue: nr.length, words: nw.length }, d)
+    nq.length = mix.qa
+    nr.length = mix.rescue
+    nw = nw.slice(0, mix.words)
+
+    let room = s.settings.dailyMinutes * 60 - (today?.seconds ?? 0) - sum(due.filter(isMust), false) - sum([...nq, ...nr], true)
+    due = due.filter((c) => {
+      if (isMust(c)) return true
+      if (room >= COST.word) { room -= COST.word; return true }
+      held++
+      return false
+    })
+    nw = nw.slice(0, Math.max(0, Math.floor(room / COST.wordNew)))
+
+    // Чередуем: ответ, фраза, ответ, слово — и по кругу.
+    const pattern = [nq, nr, nq, nw]
+    for (let i = 0; nq.length || nr.length || nw.length; i++) {
+      const c = pattern[i % pattern.length].shift()
+      if (c) fresh.push(c)
+    }
   }
 
   // Новые перемешиваем с повторениями (каждая 3-я — новая), чтобы не было «стены».
   const queue: CardRef[] = []
-  const d = [...due], n = [...fresh]
-  while (d.length || n.length) {
-    if (d.length) queue.push(d.shift()!)
-    if (d.length) queue.push(d.shift()!)
+  const q = [...due], n = [...fresh]
+  while (q.length || n.length) {
+    if (q.length) queue.push(q.shift()!)
+    if (q.length) queue.push(q.shift()!)
     if (n.length) queue.push(n.shift()!)
   }
-  return { queue, due: due.length, fresh: fresh.length }
+  return { queue, due: due.length, fresh: fresh.length, held, seconds: sum(due, false) + sum(fresh, true) }
 }
 
 /** Прогресс по теме 0..1. */
-export function topicMastery(t: Topic, ctx: Ctx, s: State, mastery: (c: CardState | undefined) => number) {
+export function topicMastery(t: Topic, ctx: Ctx, s: State) {
   const items = t.items.filter((i) => isActive(i, ctx))
   if (!items.length) return 0
-  return items.reduce((a, i) => a + mastery(s.cards[qaCardId(i.id)]), 0) / items.length
+  const learned = learnedAt(deadline(s))
+  return items.reduce((a, i) => a + mastery(s.cards[qaCardId(i.id)], learned), 0) / items.length
 }
 
 /** Серия дней подряд с занятиями. */

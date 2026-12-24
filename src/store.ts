@@ -1,11 +1,17 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Tri, VocabItem } from './types'
-import { DEFAULT_PROFILE, type Profile } from './data/profile'
+import { DEFAULT_PROFILE, upgradeProfile, type Profile } from './data/profile'
 import { review, type CardState, type Rating } from './lib/srs'
 
 export interface Override {
   lines: Tri[]
+  updated: number
+}
+
+/** «Это правда обо мне»: подпись текста ответа, который подтвердил пользователь. Текст изменился — нужна новая проверка. */
+export interface Confirmed {
+  sig: string
   updated: number
 }
 
@@ -38,6 +44,8 @@ export interface ItemStats {
 export interface Settings {
   interviewDate: string
   newPerDay: number
+  /** Сколько минут в день готов заниматься: лишние слова переносятся. */
+  dailyMinutes: number
   rate: number
   voiceURI: string
   autoplay: boolean
@@ -62,6 +70,7 @@ export interface State {
   profile: Profile
   profileUpdated: number
   overrides: Record<string, Override>
+  confirmed: Record<string, Confirmed>
   customItems: CustomItem[]
   customVocab: (VocabItem & { updated: number })[]
   deleted: Record<string, number>
@@ -74,11 +83,12 @@ export interface State {
 interface Actions {
   setProfile: (patch: Profile) => void
   setOverride: (itemId: string, lines: Tri[] | null) => void
+  confirmAnswer: (itemId: string, sig: string) => void
   upsertCustomItem: (it: CustomItem) => void
   deleteCustomItem: (id: string) => void
   upsertCustomVocab: (v: VocabItem) => void
   deleteCustomVocab: (id: string) => void
-  rate: (cardId: string, r: Rating, isNew: boolean, maxIvl?: number) => void
+  rate: (cardId: string, r: Rating, isNew: boolean) => void
   logSim: (itemId: string, score: 1 | 2 | 3) => void
   logListen: (itemId: string, ok: boolean) => void
   addSeconds: (s: number) => void
@@ -96,6 +106,7 @@ const emptyDay = (): DayStats => ({ reviews: 0, newCount: 0, sims: 0, listen: 0,
 export const DEFAULT_SETTINGS: Settings = {
   interviewDate: '',
   newPerDay: 15,
+  dailyMinutes: 45,
   rate: 0.9,
   voiceURI: '',
   autoplay: true,
@@ -118,6 +129,7 @@ export const initialState = (): State => ({
   profile: { ...DEFAULT_PROFILE },
   profileUpdated: 0,
   overrides: {},
+  confirmed: {},
   customItems: [],
   customVocab: [],
   deleted: {},
@@ -139,7 +151,12 @@ export const useStore = create<State & Actions>()(
     (set) => ({
       ...initialState(),
 
-      setProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch }, profileUpdated: Date.now() })),
+      setProfile: (patch) => set((s) => {
+        const profile = { ...s.profile, ...patch }
+        // Поле изменили сами — подтверждать старое значение по умолчанию уже не нужно.
+        if (profile.__old) profile.__old = profile.__old.filter((k: string) => !(k in patch))
+        return { profile, profileUpdated: Date.now() }
+      }),
 
       setOverride: (itemId, lines) => set((s) => {
         const overrides = { ...s.overrides }
@@ -147,6 +164,8 @@ export const useStore = create<State & Actions>()(
         else overrides[itemId] = { lines: [], updated: Date.now() } // пустой = вернуть шаблон
         return { overrides }
       }),
+
+      confirmAnswer: (itemId, sig) => set((s) => ({ confirmed: { ...s.confirmed, [itemId]: { sig, updated: Date.now() } } })),
 
       upsertCustomItem: (it) => set((s) => ({
         customItems: [...s.customItems.filter((x) => x.id !== it.id), { ...it, updated: Date.now() }],
@@ -163,8 +182,8 @@ export const useStore = create<State & Actions>()(
         deleted: { ...s.deleted, [id]: Date.now() },
       })),
 
-      rate: (cardId, r, isNew, maxIvl) => set((s) => ({
-        cards: { ...s.cards, [cardId]: review(s.cards[cardId], r, Date.now(), maxIvl) },
+      rate: (cardId, r, isNew) => set((s) => ({
+        cards: { ...s.cards, [cardId]: review(s.cards[cardId], r) },
         days: bumpDay(s.days, (d) => { d.reviews++; if (isNew) d.newCount++ }),
       })),
 
@@ -205,7 +224,7 @@ export const useStore = create<State & Actions>()(
         return {
           ...current,
           ...p,
-          profile: migrateProfile({ ...DEFAULT_PROFILE, ...(p.profile ?? {}) }),
+          profile: migrateProfile(p.profile ?? DEFAULT_PROFILE, p.profileUpdated ?? 0),
           settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
         }
       },
@@ -213,11 +232,11 @@ export const useStore = create<State & Actions>()(
   ),
 )
 
-/** Поля, которые стали мультивыбором: старое строковое значение → массив. */
-function migrateProfile(p: Profile): Profile {
+/** Старые анкеты: факты по умолчанию (upgradeProfile) и поля, которые стали мультивыбором (строка → массив). */
+function migrateProfile(p: Profile, updated: number): Profile {
   const out = { ...p }
   for (const k of ['greekWhere', 'favPlace']) if (typeof out[k] === 'string') out[k] = out[k] ? [out[k]] : []
-  return out
+  return upgradeProfile(out, updated)
 }
 
 export function pickState(s: State): State {
@@ -225,6 +244,7 @@ export function pickState(s: State): State {
     profile: s.profile,
     profileUpdated: s.profileUpdated,
     overrides: s.overrides,
+    confirmed: s.confirmed,
     customItems: s.customItems,
     customVocab: s.customVocab,
     deleted: s.deleted,
@@ -256,6 +276,9 @@ export function mergeStates(a: State, b: State): State {
   const overrides = { ...a.overrides }
   for (const [k, v] of Object.entries(b.overrides ?? {})) if (!overrides[k] || v.updated > overrides[k].updated) overrides[k] = v
 
+  const confirmed = { ...a.confirmed }
+  for (const [k, v] of Object.entries(b.confirmed ?? {})) if (!confirmed[k] || v.updated > confirmed[k].updated) confirmed[k] = v
+
   const days = { ...a.days }
   for (const [k, v] of Object.entries(b.days ?? {})) {
     const c = days[k]
@@ -275,9 +298,10 @@ export function mergeStates(a: State, b: State): State {
   const newerSettings = (b.settings?.updated ?? 0) > (a.settings?.updated ?? 0)
 
   return {
-    profile: newerProfile ? b.profile : a.profile,
+    profile: newerProfile ? migrateProfile(b.profile, b.profileUpdated) : a.profile,
     profileUpdated: Math.max(a.profileUpdated ?? 0, b.profileUpdated ?? 0),
     overrides,
+    confirmed,
     customItems: byUpdated(a.customItems ?? [], b.customItems ?? [], deleted),
     customVocab: byUpdated(a.customVocab ?? [], b.customVocab ?? [], deleted),
     deleted,

@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { ChevronRight, Search, AlertCircle, Play, Pencil, Plus, SlidersHorizontal, ChevronDown, FileText, Turtle } from 'lucide-react'
 import { useStore } from '../store'
 import { useNav } from '../router'
-import { answerOf, isActive, isOverridden, qaCardId, topicMastery, useCtx, useTopics } from '../content'
-import { mastery, level } from '../lib/srs'
+import { answerOf, isActive, isOverridden, qaCardId, topicMastery, useCtx, useLearnedAt, useTopics } from '../content'
+import { level } from '../lib/srs'
 import type { QItem, Topic } from '../data/topics'
 import { Screen, Ring, SpeakBtn, TriLine, Btn, Segmented, cx } from '../ui/kit'
+import { AnswerCheck } from '../ui/check'
 import { countHoles, FieldsByKeys } from '../ui/fields'
 
 export function TopicsList() {
@@ -31,7 +32,7 @@ export function TopicsList() {
       </div>
       <div className="card mt-3 divide-y divide-line overflow-hidden">
         {filtered.map((t) => {
-          const m = topicMastery(t, ctx, s, mastery)
+          const m = topicMastery(t, ctx, s)
           const active = t.items.filter((i) => isActive(i, ctx))
           const holes = active.reduce((n, i) => n + countHoles(answerOf(i, ctx, s.overrides)), 0)
           const off = s.settings.disabledDecks.includes(t.id)
@@ -76,7 +77,7 @@ export function TopicDetail({ id }: { id: string }) {
         <Btn className="flex-1" onClick={() => push({ name: 'session', filter: { topicId: t.id }, title: `${t.num}. ${t.title}` })}><Play size={17} fill="currentColor" /> Учить тему</Btn>
         <Btn kind="soft" onClick={() => toggleDeck(t.id)}>{disabled ? 'Включить' : 'Выключить'}</Btn>
       </div>
-      {disabled && <div className="mt-2 text-[13px] text-muted">Тема выключена из ежедневных занятий и симуляции.</div>}
+      {disabled && <div className="mt-2 text-[13px] text-muted">Тема выключена из ежедневных занятий, симуляции и «Узнай на слух».</div>}
 
       <div className="mt-4">
         <Segmented<View> value={view} onChange={setView} options={[{ value: 'gr', label: 'Только GR' }, { value: 'en', label: 'GR + EN' }, { value: 'all', label: 'GR + EN + RU' }]} />
@@ -105,7 +106,7 @@ function ItemCard({ item, view }: { item: QItem; topic: Topic; view: View }) {
   const answer = answerOf(item, ctx, overrides)
   const edited = isOverridden(item.id, overrides)
   const holes = countHoles(answer)
-  const lv = level(card)
+  const lv = level(card, useLearnedAt())
 
   return (
     <div className={cx('card p-4', !active && 'opacity-55')}>
@@ -140,6 +141,7 @@ function ItemCard({ item, view }: { item: QItem; topic: Topic; view: View }) {
           <div className="mt-1 flex items-center gap-1.5 text-[13px] text-warn"><AlertCircle size={14} /> Заполните данные ниже — пропуски подставятся автоматически</div>
         )}
       </div>
+      {active && <AnswerCheck item={item} />}
 
       <div className="mt-2 flex flex-wrap gap-1">
         <button onClick={() => push({ name: 'edit', id: item.id })} className="flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-accent active:bg-accent-soft">

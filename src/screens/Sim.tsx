@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { X, Timer, RotateCcw, Turtle } from 'lucide-react'
 import { useStore } from '../store'
 import { useNav } from '../router'
-import { answerOf, isActive, maxIvlFor, qaCardId, useCtx, useItemIndex } from '../content'
+import { answerOf, isActive, qaCardId, useCtx, useItemIndex } from '../content'
 import type { QItem } from '../data/topics'
 import { speak, stop } from '../lib/tts'
 import { haptic } from '../lib/telegram'
 import { Btn, Chip, Screen, Section, Toggle, TriLine, SpeakBtn, cx, useTtsOpts, Bar } from '../ui/kit'
+import { AnswerCheck } from '../ui/check'
 import type { Tri } from '../types'
 
 type Score = 1 | 2 | 3
@@ -40,12 +41,12 @@ function Setup({ onStart }: { onStart: (s: Step[]) => void }) {
   const settings = useStore((s) => s.settings)
   const setSettings = useStore((s) => s.setSettings)
   const ctx = useCtx()
-  const { all } = useItemIndex()
+  const { all, topicOf } = useItemIndex()
   const itemStats = useStore((s) => s.itemStats)
   const cards = useStore((s) => s.cards)
   const [mode, setMode] = useState<'real' | 'weak' | 'random'>('real')
 
-  const active = useMemo(() => all.filter((it) => isActive(it, ctx)), [all, ctx])
+  const active = useMemo(() => all.filter((it) => isActive(it, ctx) && !settings.disabledDecks.includes(topicOf[it.id].id)), [all, topicOf, ctx, settings.disabledDecks])
 
   const start = () => {
     const weight = (it: QItem) => {
@@ -148,7 +149,7 @@ function Question({ step, n, total, onScore }: { step: Step; n: number; total: n
   const score = (sc: Score) => {
     const st = useStore.getState()
     st.logSim(step.item.id, sc)
-    st.rate(qaCardId(step.item.id), sc, false, maxIvlFor(st))
+    st.rate(qaCardId(step.item.id), sc, false)
     sc === 1 ? haptic.bad() : haptic.ok()
     stop()
     onScore(sc)
@@ -219,6 +220,7 @@ function Question({ step, n, total, onScore }: { step: Step; n: number; total: n
                 </div>
               </div>
               {answer.map((l, k) => <TriLine key={k} line={l} idx={k} showEn={showEn} speakPrefix="simans" />)}
+              <AnswerCheck item={step.item} />
             </div>
           </div>
         )}

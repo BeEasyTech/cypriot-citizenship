@@ -129,7 +129,7 @@ export function Settings() {
           <label className="block">
             <span className="mb-1.5 block text-[14px] font-semibold">Дата собеседования</span>
             <input type="date" value={st.interviewDate} onChange={(e) => set({ interviewDate: e.target.value })} />
-            <span className="mt-1 block text-[12px] text-muted">Интервалы повторения подстроятся, чтобы к этой дате всё успело повториться.</span>
+            <span className="mt-1 block text-[12px] text-muted">В последнюю неделю каждый ответ и каждая фраза-спасатель повторятся ещё раз, а новые слова добавляться не будут.</span>
           </label>
           <div>
             <span className="mb-1.5 block text-[14px] font-semibold">Ваш род (формы в ответах)</span>
@@ -145,6 +145,13 @@ export function Settings() {
             <div className="flex flex-wrap gap-2">
               {[5, 10, 15, 20, 30, 50].map((n) => <Chip key={n} on={st.newPerDay === n} onClick={() => set({ newPerDay: n })}>{n}</Chip>)}
             </div>
+          </div>
+          <div>
+            <span className="mb-2 block text-[14px] font-semibold">Минут в день</span>
+            <div className="flex flex-wrap gap-2">
+              {[15, 30, 45, 60, 90].map((n) => <Chip key={n} on={st.dailyMinutes === n} onClick={() => set({ dailyMinutes: n })}>{n}</Chip>)}
+            </div>
+            <span className="mt-1.5 block text-[12px] text-muted">Сначала ответы и фразы-спасатели, слова — на оставшееся время. Лишние слова переносятся.</span>
           </div>
           <div className="space-y-3">
             <span className="block text-[14px] font-semibold">Направления для слов</span>

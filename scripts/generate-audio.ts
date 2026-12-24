@@ -65,7 +65,7 @@ const add = (group: string, voice: VoiceLetter, text: string) => {
 /** Две анкеты с одинаковыми выборами, но разными личными данными — общие строки и есть «типовые». */
 function profilePair(gender: 'm' | 'f', spouseGender: 'm' | 'f', marital: string) {
   const common = {
-    ...P.DEFAULT_PROFILE, gender, spouseGender, marital,
+    ...P.SAMPLE_PROFILE, gender, spouseGender, marital,
     workStatus: 'employee', job: 'dev', duties: ['code', 'team'], tenure: 'own', loan: true, moneySources: ['savings', 'loan'],
     spouseWorks: true, investments: ['stocks'], hobbies: ['swim', 'read', 'cook'],
     foods: ['halloumi', 'kleftiko'], cyFriendsMet: 'work', ref1Met: 'work', ref2Met: 'neighbours', ref3Met: 'friends', oldHome: 'sold',

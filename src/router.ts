@@ -15,6 +15,7 @@ export type Route =
   | { name: 'sim' }
   | { name: 'listen'; mode?: 'questions' | 'docs' }
   | { name: 'cheat' }
+  | { name: 'review' }
 
 interface Nav {
   stack: Route[]

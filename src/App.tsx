@@ -11,6 +11,7 @@ import { EditItem, NewItem } from './screens/EditItem'
 import { VocabList, DeckDetail } from './screens/Vocab'
 import { ProfileHome, SectionForm, Settings } from './screens/Profile'
 import Cheatsheet from './screens/Cheatsheet'
+import Review from './screens/Review'
 
 const TABS: { id: Tab; label: string; icon: typeof HomeIcon }[] = [
   { id: 'home', label: 'Главная', icon: HomeIcon },
@@ -44,6 +45,7 @@ export default function App() {
     case 'sim': screen = <Sim />; break
     case 'listen': screen = <Listen key={r.mode ?? 'questions'} initialMode={r.mode} />; break
     case 'cheat': screen = <Cheatsheet />; break
+    case 'review': screen = <Review />; break
   }
 
   return (

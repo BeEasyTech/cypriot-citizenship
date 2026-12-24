@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X, Eye, Turtle, Languages, AlertCircle } from 'lucide-react'
+import { AnswerCheck } from '../ui/check'
 import { countHoles, FieldsByKeys } from '../ui/fields'
 import { useStore } from '../store'
 import { useNav } from '../router'
 import {
-  allCards, answerOf, buildQueue, maxIvlFor, useCtx, useDecks, useTopics, vocabGr, type CardRef, type SessionFilter,
+  allCards, answerOf, buildQueue, deadline, dueOf, useCtx, useDecks, useTopics, vocabGr, type CardRef, type SessionFilter,
 } from '../content'
 import { previewLabel, type Rating, DAY } from '../lib/srs'
 import { prefetch, speak, speakAll, stop } from '../lib/tts'
@@ -15,7 +16,6 @@ import type { Tri } from '../types'
 const pickRandom = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]
 
 export default function Session({ filter, title }: { filter?: SessionFilter; title?: string }) {
-  const store = useStore()
   const ctx = useCtx()
   const topics = useTopics()
   const decks = useDecks()
@@ -30,7 +30,6 @@ export default function Session({ filter, title }: { filter?: SessionFilter; tit
   const [flipped, setFlipped] = useState(false)
   const [results, setResults] = useState<Rating[]>([])
   const started = useRef(Date.now())
-  const maxIvl = maxIvlFor(store)
 
   const card = queue[0]
   const upcoming = queue[1]
@@ -57,7 +56,7 @@ export default function Session({ filter, title }: { filter?: SessionFilter; tit
     if (!card) return
     const st = useStore.getState()
     const isNew = !st.cards[card.id] || st.cards[card.id].reps === 0
-    st.rate(card.id, r, isNew, maxIvl)
+    st.rate(card.id, r, isNew)
     r === 1 ? haptic.bad() : haptic.ok()
     stop()
     const next = useStore.getState().cards[card.id]
@@ -71,7 +70,7 @@ export default function Session({ filter, title }: { filter?: SessionFilter; tit
     setResults((x) => [...x, r])
     setQueue(rest)
     setFlipped(false)
-  }, [card, queue, maxIvl])
+  }, [card, queue])
 
   // Клавиатура на десктопе: пробел — показать, 1–4 — оценка.
   useEffect(() => {
@@ -84,7 +83,7 @@ export default function Session({ filter, title }: { filter?: SessionFilter; tit
     return () => window.removeEventListener('keydown', h)
   }, [flipped, rate])
 
-  if (!card) return <Done results={results} onClose={back} empty={initial.queue.length === 0} />
+  if (!card) return <Done results={results} onClose={back} empty={initial.queue.length === 0} held={initial.held} />
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col">
@@ -107,7 +106,7 @@ export default function Session({ filter, title }: { filter?: SessionFilter; tit
         {!flipped ? (
           <Btn big className="w-full" onClick={() => setFlipped(true)}>Показать ответ</Btn>
         ) : (
-          <RatingBar card={card} onRate={rate} maxIvl={maxIvl} />
+          <RatingBar card={card} onRate={rate} />
         )}
       </div>
     </div>
@@ -182,6 +181,7 @@ function QaCard({ card, flipped, onFlip }: { card: Extract<CardRef, { kind: 'qa'
               {fill && <FieldsByKeys keys={card.item.fields} />}
             </div>
           )}
+          <AnswerCheck item={card.item} />
         </div>
       )}
     </div>
@@ -252,8 +252,9 @@ function VocabCard({ card, flipped, onFlip, gr }: { card: Extract<CardRef, { kin
 
 /* ------------------------------------------------ оценка */
 
-function RatingBar({ card, onRate, maxIvl }: { card: CardRef; onRate: (r: Rating) => void; maxIvl: number }) {
+function RatingBar({ card, onRate }: { card: CardRef; onRate: (r: Rating) => void }) {
   const cs = useStore((s) => s.cards[card.id])
+  const d = deadline(useStore.getState())
   const btns: { r: Rating; label: string; cls: string }[] = [
     { r: 1, label: 'Снова', cls: 'bg-bad-soft text-bad' },
     { r: 2, label: 'Трудно', cls: 'bg-warn-soft text-warn' },
@@ -265,7 +266,7 @@ function RatingBar({ card, onRate, maxIvl }: { card: CardRef; onRate: (r: Rating
       {btns.map((b) => (
         <button key={b.r} onClick={() => onRate(b.r)} className={cx('flex min-h-14 flex-col items-center justify-center rounded-2xl font-semibold active:opacity-75', b.cls)}>
           <span className="text-[15px]">{b.label}</span>
-          <span className="text-[11px] font-medium opacity-75">{previewLabel(cs, b.r, maxIvl)}</span>
+          <span className="text-[11px] font-medium opacity-75">{previewLabel(cs, b.r, (x) => dueOf(card, x, d))}</span>
         </button>
       ))}
     </div>
@@ -274,7 +275,7 @@ function RatingBar({ card, onRate, maxIvl }: { card: CardRef; onRate: (r: Rating
 
 /* ------------------------------------------------ финиш */
 
-function Done({ results, onClose, empty }: { results: Rating[]; onClose: () => void; empty: boolean }) {
+function Done({ results, onClose, empty, held }: { results: Rating[]; onClose: () => void; empty: boolean; held: number }) {
   const push = useNav((n) => n.push)
   const replace = useNav((n) => n.replace)
   const good = results.filter((r) => r >= 3).length
@@ -289,6 +290,7 @@ function Done({ results, onClose, empty }: { results: Rating[]; onClose: () => v
           К повторению в ближайшие сутки: {tomorrow}.
         </p>
       )}
+      {held > 0 && <p className="mt-2 text-[14px] text-muted">Слов перенесено на следующие дни: {held} — чтобы уложиться в ваше время.</p>}
       {empty && <p className="mt-2 text-[16px] text-muted">Новые карточки на сегодня закончились, а повторять ещё рано. Проверьте себя в симуляции собеседования.</p>}
       <div className="mt-8 w-full space-y-3">
         <Btn big className="w-full" onClick={() => replace({ name: 'sim' })}>🎙 Симуляция собеседования</Btn>

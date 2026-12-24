@@ -609,7 +609,24 @@ export const FIELDS: FieldDef[] = [
 
 export const FIELD_BY_KEY = Object.fromEntries(FIELDS.map((f) => [f.key, f]))
 
+/**
+ * Новая анкета: только грамматический род, без фактов. Всё, что человек не указал сам,
+ * должно быть видно в ответах как ⟨пропуск⟩, а не как готовое утверждение.
+ */
 export const DEFAULT_PROFILE: Profile = {
+  __v: 2,
+  gender: 'm',
+  spouseGender: 'f',
+  ref1Gender: 'm',
+  ref2Gender: 'f',
+  ref3Gender: 'm',
+}
+
+/**
+ * Образец анкеты. До версии 2 эти значения подставлялись всем по умолчанию, поэтому он нужен,
+ * чтобы узнать их в старых анкетах, и ещё — скрипту озвучки, чтобы собрать типовые ответы.
+ */
+export const SAMPLE_PROFILE: Profile = {
   gender: 'm',
   spouseGender: 'f',
   ref1Gender: 'm',
@@ -647,6 +664,18 @@ export const DEFAULT_PROFILE: Profile = {
   pet: 'none',
   dislikes: ['heat', 'traffic'],
   miss: ['parents'],
+  prevMarriage: false,
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Анкета версии 1 → 2: убрать факты по умолчанию, а в уже заполненной — запомнить, какие из них нужно подтвердить. */
+export function upgradeProfile(p: Profile, updated: number): Profile {
+  if (p.__v === 2) return p
+  const keys = Object.keys(p)
+  if (!updated && keys.every((k) => same(p[k], SAMPLE_PROFILE[k]))) return { ...DEFAULT_PROFILE }
+  const __old = keys.filter((k) => !(k in DEFAULT_PROFILE) && k in SAMPLE_PROFILE && same(p[k], SAMPLE_PROFILE[k]))
+  return { ...DEFAULT_PROFILE, ...p, __v: 2, __old }
 }
 
 /** Какие поля считаются в прогрессе заполнения. */
@@ -671,4 +700,4 @@ export function isFieldFilled(f: FieldDef, p: Profile): boolean {
 }
 
 /** Необязательные поля не влияют на прогресс анкеты. */
-export const OPTIONAL_FIELDS = new Set(['moveReasonCustom', 'jobCustom', 'relatives', 'postcode', 'prevMarriage', 'prevMarriageText', 'church', 'bonus', 'dividends', 'investments', 'langs', 'petName', 'lastTripPlace', 'lastTripDate', 'banksOther', 'investAmount'])
+export const OPTIONAL_FIELDS = new Set(['moveReasonCustom', 'jobCustom', 'relatives', 'postcode', 'prevMarriageText', 'church', 'bonus', 'dividends', 'investments', 'langs', 'petName', 'lastTripPlace', 'lastTripDate', 'banksOther', 'investAmount'])
